@@ -869,12 +869,20 @@ function switchTo(kind, mode) {
 }
 
 function shareText() {
-  const m = MODES[ui.mode], n = G.guesses.length;
-  const lines = G.guesses.map(g => "●".repeat(g.exact) + "○".repeat(g.near) + "·".repeat(m.len - g.exact - g.near));
-  const head = `XENOGLYPH · Tagessignal ${dmy(today)} · ${m.label}`;
-  const res = G.over === "won" ? `Entschlüsselt in ${n}/${m.tries}` : `Signal verloren (${n}/${m.tries})`;
-  const ana = G.ana ? `Mögliche Codes: ${G.ana.steps.join(" › ")}` : null;
-  return [head, res, ana, "", ...lines, "", SHARE_URL].filter(x => x !== null).join("\n");
+  // Für Telegram & Co.: farbige Punkte statt Sonderzeichen, die Glyphen selbst bleiben geheim
+  const m = MODES[ui.mode], n = G.guesses.length, won = G.over === "won";
+  const lines = G.guesses.map(g => "🟢".repeat(g.exact) + "🟡".repeat(g.near) + "⚫".repeat(m.len - g.exact - g.near));
+  const e = load("log", {})[today];
+  return [
+    `🛰 XENOGLYPH · ${weekday(today)} ${dmy(today).slice(0, 6)} · ${m.label}`,
+    won ? `✅ Entschlüsselt in ${n} von ${m.tries}` : `❌ Signal verloren`,
+    "",
+    ...lines,
+    "",
+    G.ana ? `🔭 Mögliche Codes: ${G.ana.steps.map(x => x.toLocaleString("de-DE")).join(" → ")}` : null,
+    e ? `📡 Funkspruch #${e.n} entschlüsselt` : null,
+    SHARE_URL,
+  ].filter(x => x !== null).join("\n");
 }
 async function share() {
   const text = shareText();
