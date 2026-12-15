@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#03040b">
 <meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Xenoglyph: Knacke den Code einer fremden Sonde. Jeden Tag ein neues Signal, für alle gleich.">
 <title>Xenoglyph</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2306071a'/%3E%3Cpath d='M12 11.1A1.75 1.75 0 0 1 15.5 11.1 3.5 3.5 0 0 1 8.5 11.1 5.25 5.25 0 0 1 19 11.1 7 7 0 0 1 5 11.1' fill='none' stroke='%238dff5a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <!--
@@ -12,7 +14,8 @@
   das Minihirn aus dem Mini-App-Test vom 15.12. Alles läuft im Browser: kein Server-Aufruf, keine Messung, Spielstand
   und Statistik in localStorage des Geräts. Das Tagessignal entsteht aus Datum (Europe/Berlin) und Stufe, darum
   knacken alle am selben Tag denselben Code. Musik und Effekte erzeugt die Seite selbst (Web Audio), keine Dateien
-  von außen. Ausgeliefert von serve.py daneben.
+  von außen; die CSP im Kopf verbietet jedes Nachladen. Öffentlich über GitHub Pages (dieses Repo, Domain in CNAME),
+  serve.py daneben gibt dieselbe Datei lokal heraus (Tailnet, zum Ansehen vor dem Push).
   Dazu: Auswertung nach jeder Runde (mögliche Codes je Versuch), Musik, die mit der Spannung wächst, ein Funkspruch je
   Tag (Geschichte ab STORY_START, freigeschaltet durch ein geknacktes Tagessignal), das Sternbild im Logbuch und der
   Blitz-Modus (3 Minuten, so viele Codes wie möglich).
@@ -237,6 +240,8 @@
   .logs .msg { margin-bottom: 8px; }
 
   /* --- Anleitung und Hinweis ---------------------------------------------- */
+  .privacy { font-size: 12px; line-height: 1.5; color: var(--dim); }
+  .privacy a { color: #9fdcff; }
   dialog { max-width: min(440px, calc(100vw - 28px)); border: 1px solid rgba(143, 123, 255, .45); border-radius: 18px;
            padding: 18px 18px 14px; background: rgba(11, 13, 34, .96); color: var(--ink); box-shadow: 0 0 50px -10px #8f7bff; }
   dialog::backdrop { background: rgba(2, 3, 10, .65); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
@@ -376,7 +381,11 @@
   <p>Nach jeder Runde zeigt die Sonde, wie viele Codes nach jedem Versuch noch möglich waren. Oben rechts schaltest du
     Musik und Effekte.</p>
   <p class="kbd">Tastatur: 1–8 setzt, ⌫ nimmt zurück, Enter sendet, M schaltet die Musik.</p>
-  <form method="dialog"><button class="btn primary" type="submit">Los</button></form>
+  <p class="privacy"><b>Datenschutz:</b> Xenoglyph setzt keine Cookies, misst nichts und lädt nichts nach. Spielstand,
+    Statistik und Logbuch bleiben nur in deinem Browser. Die Seite liegt bei GitHub Pages; GitHub speichert beim Abruf
+    technische Zugriffsdaten wie die IP-Adresse
+    (<a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer">Datenschutzerklärung von GitHub</a>).</p>
+  <form method="dialog"><button class="btn primary" type="submit" autofocus>Los</button></form>
 </dialog>
 <dialog id="logbook" aria-labelledby="lb-h">
   <h2 id="lb-h">Logbuch</h2>
@@ -409,7 +418,7 @@ const MODES = {
 };
 const KINDS = { tag: "Tagessignal", frei: "Frei", blitz: "Blitz" };
 const BLITZ_MS = 180000;
-const SHARE_URL = "https://xenoglyph.derniesner.de";   // Kurzadresse, leitet ins Tailnet weiter (Repo xenoglyph-link)
+const SHARE_URL = "https://xenoglyph.derniesner.de";   // öffentliche Adresse (GitHub Pages, CNAME)
 // Funksprüche: Nummer n gehört zum n-ten Tag ab STORY_START, nach dem letzten beginnt alles als „Echo“ von vorn.
 const STORY_START = "2026-12-15";
 const MSGS = [
