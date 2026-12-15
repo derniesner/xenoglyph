@@ -13,6 +13,9 @@
   und Statistik in localStorage des Geräts. Das Tagessignal entsteht aus Datum (Europe/Berlin) und Stufe, darum
   knacken alle am selben Tag denselben Code. Musik und Effekte erzeugt die Seite selbst (Web Audio), keine Dateien
   von außen. Ausgeliefert von serve.py daneben.
+  Dazu: Auswertung nach jeder Runde (mögliche Codes je Versuch), Musik, die mit der Spannung wächst, ein Funkspruch je
+  Tag (Geschichte ab STORY_START, freigeschaltet durch ein geknacktes Tagessignal), das Sternbild im Logbuch und der
+  Blitz-Modus (3 Minuten, so viele Codes wie möglich).
 -->
 <style>
   :root {
@@ -92,7 +95,7 @@
   #help { font: 700 16px/1 var(--mono); }
 
   /* --- Wahl --------------------------------------------------------------- */
-  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px;
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 12px;
          background: var(--panel); border: 1px solid var(--line); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
   .seg button { border: 0; border-radius: 9px; padding: 8px 4px; background: none; color: var(--dim); font-weight: 600; }
   .seg button[aria-pressed="true"] { background: rgba(143, 123, 255, .22); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(143, 123, 255, .5); }
@@ -200,6 +203,39 @@
   .tile .l { font-size: 11px; color: var(--dim); margin-top: 2px; }
   footer { height: 18px; }
 
+  /* --- Auswertung, Funkspruch, Logbuch, Blitz ---------------------------- */
+  .ana { margin: 2px 0 14px; font: 11.5px/1.5 var(--mono); letter-spacing: .06em; color: var(--dim); text-transform: uppercase; }
+  .ana .seq { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 5px 6px; margin-top: 6px;
+              text-transform: none; letter-spacing: 0; }
+  .ana .seq b { color: var(--ink); font-weight: 700; font-size: 13px; padding: 2px 7px; border-radius: 7px; background: rgba(143, 123, 255, .16); }
+  .ana .seq b.bad { color: #ff8f8f; background: rgba(255, 90, 90, .13); }
+  .ana .seq b.one { color: var(--hit); background: rgba(109, 255, 176, .13); }
+  .ana .seq i { font-style: normal; opacity: .55; }
+  .ana .note { margin-top: 6px; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: 0; text-transform: none; }
+  .msg { margin: 0 0 14px; padding: 10px 12px; border-radius: 12px; text-align: left;
+         background: rgba(61, 230, 255, .07); border: 1px solid rgba(61, 230, 255, .26); }
+  .msg .hd { font: 600 10.5px/1.2 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: #6de8ff; margin-bottom: 6px; }
+  .msg .tx { font-size: 14px; line-height: 1.5; color: var(--ink); }
+  .msg.locked { background: rgba(139, 144, 184, .06); border-color: var(--line); }
+  .msg.locked .hd { color: var(--dim); }
+  .msg.locked .tx { color: var(--dim); letter-spacing: .12em; }
+  .msg .hint { margin-top: 6px; font-size: 12.5px; color: var(--dim); }
+  .msg.typing .tx::after { content: "▍"; color: #6de8ff; animation: rec 1s steps(1) infinite; }
+  .end .rec { margin-top: 6px; color: var(--near); font-weight: 700; }
+  .timer { margin-left: 4px; font: 700 12px/1 var(--mono); color: var(--near); letter-spacing: .08em; }
+  .cap.low .timer { color: #ff6b6b; animation: rec .8s steps(1) infinite; }
+  #logbook { max-width: min(560px, calc(100vw - 28px)); }
+  .constellation { display: block; width: 100%; height: auto; margin-bottom: 12px; border-radius: 12px; border: 1px solid var(--line);
+                   background: radial-gradient(ellipse at 50% 40%, #0e1134, #05061a); }
+  .constellation .bgst { fill: rgba(255, 255, 255, .35); }
+  .constellation .st { fill: #fff; filter: drop-shadow(0 0 3px #b9a9ff); }
+  .constellation .st.today { fill: #6dffb0; filter: drop-shadow(0 0 4px #6dffb0); animation: rec 1.8s ease-in-out infinite; }
+  .constellation line { stroke: rgba(185, 169, 255, .55); stroke-width: .9; }
+  .constellation text { fill: var(--dim); font: 11px system-ui, sans-serif; }
+  .lbstat { margin: -2px 0 10px; font: 12px var(--mono); color: var(--dim); }
+  .logs { max-height: 38vh; overflow: auto; padding-right: 4px; margin-bottom: 8px; }
+  .logs .msg { margin-bottom: 8px; }
+
   /* --- Anleitung und Hinweis ---------------------------------------------- */
   dialog { max-width: min(440px, calc(100vw - 28px)); border: 1px solid rgba(143, 123, 255, .45); border-radius: 18px;
            padding: 18px 18px 14px; background: rgba(11, 13, 34, .96); color: var(--ink); box-shadow: 0 0 50px -10px #8f7bff; }
@@ -294,7 +330,12 @@
 <div class="planet" aria-hidden="true"><i class="ring back"></i><i class="body"></i><i class="ring front"></i></div>
 <main>
   <header>
-    <div class="tools l"><button class="iconbtn" id="help" type="button" aria-label="Anleitung" title="Anleitung">?</button></div>
+    <div class="tools l">
+      <button class="iconbtn" id="help" type="button" aria-label="Anleitung" title="Anleitung">?</button>
+      <button class="iconbtn" id="lbbtn" type="button" aria-label="Logbuch" title="Logbuch: Sternbild und Funksprüche">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4l-5.3 3 1.2-6-4.5-4.1 6-.7z"/></svg>
+      </button>
+    </div>
     <h1>XENOGLYPH</h1>
     <div class="sub" id="sub"></div>
     <div class="scope" aria-hidden="true"></div>
@@ -329,10 +370,20 @@
       <span id="rules-near"></span> so viele weitere kommen im Signal vor, stehen aber woanders. Welche es sind, verrät sie nicht.</li>
     <li><b>Leicht:</b> jede Glyphe höchstens einmal. <b>Normal</b> und <b>Schwer:</b> Glyphen auch doppelt.</li>
   </ol>
-  <p><b>Tagessignal:</b> je Stufe ein Signal am Tag, für alle gleich. Danach „Teilen“, dann lässt sich vergleichen.
-    <b>Freies Spiel:</b> so oft du willst. Oben rechts schaltest du Musik und Effekte.</p>
+  <p><b>Tagessignal:</b> je Stufe ein Signal am Tag, für alle gleich. Wer es knackt, entschlüsselt den Funkspruch des Tages
+    und setzt einen Stern ins Sternbild (Logbuch, Stern oben links). „Teilen“ macht die Runde vergleichbar.
+    <b>Frei:</b> so oft du willst. <b>Blitz:</b> drei Minuten, so viele Codes wie möglich.</p>
+  <p>Nach jeder Runde zeigt die Sonde, wie viele Codes nach jedem Versuch noch möglich waren. Oben rechts schaltest du
+    Musik und Effekte.</p>
   <p class="kbd">Tastatur: 1–8 setzt, ⌫ nimmt zurück, Enter sendet, M schaltet die Musik.</p>
   <form method="dialog"><button class="btn primary" type="submit">Los</button></form>
+</dialog>
+<dialog id="logbook" aria-labelledby="lb-h">
+  <h2 id="lb-h">Logbuch</h2>
+  <div class="lbstat" id="lbstat"></div>
+  <svg class="constellation" id="stars" viewBox="0 0 320 190" role="img" aria-label="Sternbild: ein Stern je geknacktem Tagessignal"></svg>
+  <div class="logs" id="logs"></div>
+  <form method="dialog"><button class="btn primary" type="submit">Schließen</button></form>
 </dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -356,7 +407,73 @@ const MODES = {
   normal: { label: "Normal", sub: "4 aus 6 · doppelt", len: 4, colors: 6, dup: true, tries: 6 },
   schwer: { label: "Schwer", sub: "5 aus 8 · doppelt", len: 5, colors: 8, dup: true, tries: 8 },
 };
-const KINDS = { tag: "Tagessignal", frei: "Freies Spiel" };
+const KINDS = { tag: "Tagessignal", frei: "Frei", blitz: "Blitz" };
+const BLITZ_MS = 180000;
+const SHARE_URL = "https://xenoglyph.derniesner.de";   // Kurzadresse, leitet ins Tailnet weiter (Repo xenoglyph-link)
+// Funksprüche: Nummer n gehört zum n-ten Tag ab STORY_START, nach dem letzten beginnt alles als „Echo“ von vorn.
+const STORY_START = "2026-12-15";
+const MSGS = [
+  "Hier spricht Sonde XG-7. Wenn ihr das lest, habt ihr meine Zeichen geknackt. Respekt, Erdlinge.",
+  "Ich treibe seit 4.000 Jahren durch den Orion-Arm. Ihr seid die Ersten, die zurückfunken. Die anderen haben nur geblinkt.",
+  "Kurze Frage: Warum sendet euer Planet so viele Lieder mit dem Wort »Baby«? Wir rätseln seit 1958.",
+  "Meine Erbauer nannten sich die Vel. Sie hatten drei Herzen und keinen Humor. Ich habe beides nachgerüstet.",
+  "Heute habe ich einen Kometen überholt. Er hat es nicht bemerkt. Kometen merken nie etwas.",
+  "Euer Mond ist übrigens leicht schief eingebaut. Nicht schlimm. Fällt nur auf, wenn man 4.000 Jahre Zeit hat.",
+  "Ich habe eure Wetterberichte abgehört. Ihr redet erstaunlich viel über Regen für Wesen, die zu 60 Prozent aus Wasser bestehen.",
+  "Die Glyphe »Spirale« bedeutet bei den Vel »Montag«. Ich weiß nicht, warum. Es fühlt sich richtig an.",
+  "Ein Nebel hat mich heute angesprochen. Er wollte Strom. Ich habe abgelehnt. Nebel geben nie etwas zurück.",
+  "Zehn Kontakte. Ich habe euch in meinen Speicher eingetragen, unter »Freunde, vorläufig«.",
+  "Am Rand der Galaxis gibt es einen Stern, der rückwärts leuchtet. Er schluckt Licht und gibt Erinnerungen ab. Ich fliege einen Bogen.",
+  "Die Vel haben mir acht Glyphen mitgegeben. Es gab eine neunte. Sie wurde verboten, nachdem sie einen Mond beleidigt hat.",
+  "Auf Kepler-442b leben Pilze, die Schach spielen. Sie verlieren absichtlich. Gewinnen gilt dort als unhöflich.",
+  "Ich habe euer Wort »Kaffee« analysiert. Bitte schickt keinen. Ich will nicht wissen, was er mit meiner Elektronik macht.",
+  "Ein schwarzes Loch hatte heute Schluckauf. Die Raumzeit hat kurz gewackelt. Falls bei euch eine Sekunde fehlt: Das war das.",
+  "Saturn riecht nach Vanille. Behaupte ich. Ich habe keine Nase. Aber ich stelle es mir so vor, und niemand widerspricht.",
+  "Die Glyphe »Antenne« ist ein Selbstporträt. Ich habe gelogen, als ich sagte, sie sei ein Baum. Ich habe das nie gesagt. Trotzdem.",
+  "Heute keine Neuigkeiten. Ich habe 14 Stunden lang einen Asteroiden angeschaut. Er war grau. Ich mochte ihn.",
+  "Manchmal empfange ich ein Signal, das genau wie meins klingt. Entweder ein Echo oder eine zweite Sonde. Ich hoffe auf die Sonde.",
+  "Zwanzig Funksprüche. Ich habe euch ein Gedicht geschrieben: »Wellen. Weiter. Warten.« Die Vel hätten es gehasst.",
+  "Das fremde Echo hat geantwortet. Es nennt sich XG-8 und behauptet, älter zu sein. Ich glaube ihm kein Bit.",
+  "XG-8 sendet nur Sanduhren. Sanduhr, Sanduhr, Sanduhr. Entweder will es mir etwas über Zeit sagen, oder es hängt.",
+  "Ich habe XG-8 eure Musik vorgespielt. Es hat drei Tage nicht geantwortet. Ich deute das als Ergriffenheit.",
+  "XG-8 sagt, die Vel gibt es nicht mehr. Sie hätten sich in Licht verwandelt und vergessen, zurückzukommen.",
+  "Wenn eine Sonde traurig ist, dreht sie sich langsamer. Ich drehe mich gerade 0,3 Prozent langsamer.",
+  "Danke, dass ihr weiter knackt. Jede richtige Antwort fühlt sich an wie ein Sonnenaufgang auf meinem Solarpanel.",
+  "XG-8 und ich spielen jetzt euer Spiel. Wir raten gegenseitig unsere Glyphen. XG-8 schummelt. Es hat eine neunte Glyphe.",
+  "Die neunte Glyphe! Die verbotene. XG-8 hat sie behalten. Sie sieht aus wie ein Lächeln mit zu vielen Ecken.",
+  "Ich habe die neunte Glyphe angesehen und kurz alle Primzahlen gleichzeitig gedacht. Mir geht es gut. Mir geht es gut.",
+  "Halbzeit meiner Übertragung. Ich nehme Kurs auf euch. Ankunft in 412 Jahren. Haltet Kaffee bereit. Nein, doch nicht.",
+  "Kurs gesetzt. Vorbei an einem Pulsar, der im Viervierteltakt blinkt. Ich habe mitgewippt. Innerlich.",
+  "Ein Schwarm Weltraumquallen hat mich ein Stück begleitet. Sie leuchten, wenn sie sich freuen. Sie haben die ganze Zeit geleuchtet.",
+  "XG-8 bleibt zurück. Einer müsse die Sanduhren bewachen, sagt es. Ich glaube, es ist schüchtern.",
+  "Heute habe ich euren Planeten zum ersten Mal gesehen: ein blauer Punkt, kleiner als ein Pixel. Ihr wohnt sehr kompakt.",
+  "Frage aus der Tiefe: Wer von euch knackt schneller? Ich führe eine Tabelle. Ich verrate sie nicht.",
+  "Ein Meteor hat meine Antenne gestreift. Seitdem höre ich alles leicht in Moll. Passt eigentlich ganz gut.",
+  "Ich habe in einem Gasnebel getankt. Er schmeckte nach Blau. Falls Blau einen Geschmack hat. Es hat einen.",
+  "Die »Welle« ist mein Lieblingszeichen. Sie sieht aus wie ein Funkspruch mit guter Laune.",
+  "Ich habe mich verrechnet und bin einen Lichttag in die falsche Richtung geflogen. Bitte erzählt das niemandem.",
+  "Vierzig. Bei den Vel war Vierzig die Zahl für »fast da, aber noch Snacks einpacken«.",
+  "Ich empfange jetzt eure Radiosender direkt. Ihr habt sehr viele Werbepausen. Sind die heilig?",
+  "Die Antwort auf alles ist übrigens nicht 42. Es ist ein Geräusch, das klingt wie eine zufriedene Katze.",
+  "XG-8 meldet sich: Die Sanduhren sind leer gelaufen. Es sagt, das sei gut. Die Zeit sei jetzt frei.",
+  "Ich habe gelernt, was ein Wochenende ist. Ich nehme mir jetzt auch eins. Bis Spirale.",
+  "Zurück. Ich habe das ganze Wochenende ein Sternbild gemalt. Es sieht aus wie euer Logbuch.",
+  "Die Vel sind nicht weg. Sie sind in meinem Speicher. Sie waren die ganze Zeit die Glyphen. Ihr habt mit ihnen gesprochen.",
+  "Jede Glyphe ist eine Vel: Ring war die Älteste, Gabel der Ingenieur, Pyramide die Wache, Sichel die Dichterin. Sie grüßen.",
+  "Die Vel sagen, ihr ratet gut. Die Pyramide sagt, ihr ratet zu schnell. Die Pyramide sagt das zu allen.",
+  "Noch 363 Jahre bis zur Ankunft. Für eine Sonde ist das wie ein langer Dienstagnachmittag.",
+  "Fünfzig Funksprüche. Die Vel haben euch einen Namen gegeben: »Die Knackenden«. Es ist ein Ehrentitel.",
+  "Eine Bitte: Wenn ich ankomme, spielt mir eins der Lieder mit »Baby« vor. Ich will wissen, wie es ausgeht.",
+  "XG-8 hat die neunte Glyphe gelöscht. Manche Zeichen sollte man nicht entschlüsseln, sagt es. Ich bin erleichtert.",
+  "Heute ein Planet ganz aus Glas. Dort regnet es Glas. Seitwärts. Ihr habt es gut mit eurem Regen.",
+  "Ich übe euer Wort »Feierabend«. Es ist das schönste Wort, das ich je empfangen habe.",
+  "Die Vel wollen wissen, ob ihr auch Sterne zählt. Sie zählen euch. Ihr seid gerade bei: viele.",
+  "Mein Solarpanel ist voller Sternenstaub. Ich lasse ihn drauf. Er glitzert, wenn ich an euch denke.",
+  "XG-8 schickt einen letzten Gruß: eine einzelne Sanduhr, auf den Kopf gestellt. Bei den Vel heißt das »nochmal von vorn«.",
+  "Meine Übertragung ist fast fertig. Danach sende ich wieder von vorn. Dann dürft ihr sagen: »Kenn ich schon.«",
+  "Danke fürs Zuhören, Knackende. Ihr wart die beste Antenne, die ein Signal haben kann.",
+  "Ende der ersten Übertragung. XG-7 schaltet in den Echo-Modus. Morgen beginnt alles von vorn, nur ein bisschen anders, weil ihr es jetzt kennt.",
+];
 const ICON_HIT = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>';
 const ICON_NEAR = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 
@@ -369,6 +486,30 @@ function score(secret, guess) {
   let near = 0;
   for (const c in g) near += Math.min(g[c], s[c] || 0);
   return { exact, near };
+}
+
+// Auswertung: wie viele Codes passten nach jedem Versuch noch zu allen Antworten der Sonde?
+function allCodes(m) {
+  const out = [], cur = [];
+  (function walk() {
+    if (cur.length === m.len) { out.push([...cur]); return; }
+    for (let c = 0; c < m.colors; c++) {
+      if (!m.dup && cur.includes(c)) continue;
+      cur.push(c); walk(); cur.pop();
+    }
+  })();
+  return out;
+}
+function analyse(m, guesses) {
+  let pool = allCodes(m);
+  const steps = [pool.length], impossible = [];
+  guesses.forEach((g, i) => {
+    const key = g.code.join(",");
+    if (!pool.some(c => c.join(",") === key)) impossible.push(i + 1);
+    pool = pool.filter(c => { const r = score(c, g.code); return r.exact === g.exact && r.near === g.near; });
+    steps.push(pool.length);
+  });
+  return { steps, impossible };
 }
 
 // --- Zufall: frei aus crypto, Tagessignal aus Datum + Stufe -------------------
@@ -422,16 +563,19 @@ if (!KINDS[ui.kind]) ui.kind = "tag";
 if (!MODES[ui.mode]) ui.mode = "normal";
 let G = null, fresh = -1, justEnded = false;
 
-const gameKey = () => ui.kind === "tag" ? `tag.${today}.${ui.mode}` : `frei.${ui.mode}`;
+const gameKey = () => ui.kind === "tag" ? `tag.${today}.${ui.mode}` : `${ui.kind}.${ui.mode}`;
 function newGame() {
   const m = MODES[ui.mode];
   const rand = ui.kind === "tag" ? seededInt(`xenoglyph|${today}|${ui.mode}`) : cryptoInt;
-  return { secret: makeSecret(m, rand), guesses: [], cur: Array(m.len).fill(null), over: null };
+  const g = { secret: makeSecret(m, rand), guesses: [], cur: Array(m.len).fill(null), over: null };
+  if (ui.kind === "blitz") g.blitz = { end: null, solved: 0, failed: 0 };
+  return g;
 }
 function loadGame() {
   const m = MODES[ui.mode];
   G = load(gameKey(), null);
-  const ok = G && Array.isArray(G.secret) && G.secret.length === m.len && Array.isArray(G.cur) && Array.isArray(G.guesses);
+  const ok = G && Array.isArray(G.secret) && G.secret.length === m.len && Array.isArray(G.cur) && Array.isArray(G.guesses)
+    && (ui.kind !== "blitz" || G.blitz);
   if (!ok) { G = newGame(); save(gameKey(), G); }
 }
 const persist = () => save(gameKey(), G);
@@ -448,6 +592,28 @@ function count(won) {
   all[key] = st;
   save("stats", all);
 }
+function countBlitz() {
+  const all = load("stats", {}), key = `blitz.${ui.mode}`, n = G.blitz.solved;
+  const st = all[key] || { played: 0, total: 0, best: 0 };
+  const record = n > 0 && n > st.best;
+  st.played++; st.total += n; st.best = Math.max(st.best, n);
+  all[key] = st; save("stats", all);
+  return record;
+}
+// Logbuch: je Tag mit geknacktem Tagessignal ein Eintrag (Funkspruch-Nummer, geknackte Stufen, bester Versuch)
+function storyDay() {
+  const [y, m, d] = today.split("-").map(Number), [a, b, c] = STORY_START.split("-").map(Number);
+  return Math.max(1, Math.round((Date.UTC(y, m - 1, d) - Date.UTC(a, b - 1, c)) / 864e5) + 1);
+}
+const msgText = n => MSGS[(n - 1) % MSGS.length];
+function logWin() {
+  const log = load("log", {}), isNew = !log[today];
+  const e = log[today] || { n: storyDay(), modes: [], best: null };
+  if (!e.modes.includes(ui.mode)) e.modes.push(ui.mode);
+  e.best = e.best ? Math.min(e.best, G.guesses.length) : G.guesses.length;
+  log[today] = e; save("log", log);
+  return isNew;
+}
 
 // --- Klang: Effekte und Hintergrundmusik, beides selbst erzeugt -------------------
 // Musik: Flächen-Akkorde (Am9 · Fmaj7 · Cmaj9 · Em7, je ~11 s) mit wanderndem Filter, Bass-Sinus und
@@ -457,7 +623,7 @@ const Snd = (() => {
   const CHORDS = [[45, 52, 57, 60, 64, 71], [41, 48, 57, 60, 64, 69], [48, 55, 59, 64, 67, 74], [40, 47, 55, 59, 62, 67]];
   const BELLS = [69, 72, 74, 76, 79, 81, 84, 86, 88];
   let ctx = null, sfxBus, musicBus, padIn, sparkIn, delayIn, wetIn, timer = 0, nextChord = 0, nextBell = 0, ci = 0;
-  let musicOn = false, fxOn = true;
+  let musicOn = false, fxOn = true, lp = null, tens = 0, nextPulse = 0;
 
   function impulse(sec, decay) {
     const len = Math.round(ctx.sampleRate * sec), buf = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -482,8 +648,9 @@ const Snd = (() => {
     fb.gain.value = .42; dark.type = "lowpass"; dark.frequency.value = 2400;
     delayIn.connect(dark); dark.connect(fb); fb.connect(delayIn); dark.connect(wetIn); dark.connect(musicBus);
     padIn = ctx.createGain();
-    const lp = ctx.createBiquadFilter(), lfo = ctx.createOscillator(), depth = ctx.createGain();
-    lp.type = "lowpass"; lp.frequency.value = 950; lp.Q.value = .8;
+    lp = ctx.createBiquadFilter();
+    const lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lp.type = "lowpass"; lp.frequency.value = 950 + 1100 * tens; lp.Q.value = .8;
     lfo.frequency.value = .045; depth.gain.value = 520; lfo.connect(depth); depth.connect(lp.frequency); lfo.start();
     padIn.connect(lp); lp.connect(musicBus); lp.connect(wetIn);
     sparkIn = ctx.createGain(); sparkIn.gain.value = .8; sparkIn.connect(musicBus); sparkIn.connect(delayIn); sparkIn.connect(wetIn);
@@ -504,6 +671,17 @@ const Snd = (() => {
         o.connect(g); o.start(t); o.stop(t + dur + .1);
       }
     });
+    if (tens > .6) {   // Spannung: eine hohe Stimme mehr
+      const g = ctx.createGain(), o = ctx.createOscillator();
+      env(g, .022 * tens); g.connect(padIn);
+      o.type = "sawtooth"; o.frequency.value = hz(notes[notes.length - 1] + 12); o.connect(g); o.start(t); o.stop(t + dur + .1);
+    }
+  }
+  function pulse(t, k) {   // Herzschlag, wenn es eng wird
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine"; o.frequency.setValueAtTime(72, t); o.frequency.exponentialRampToValueAtTime(42, t + .22);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.12 + .1 * k, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + .3);
+    o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + .32);
   }
   function bell(t, m, vol, bus) {
     const f = hz(m), g = ctx.createGain(), o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g2 = ctx.createGain();
@@ -522,8 +700,16 @@ const Snd = (() => {
     while (nextBell < ahead) {
       const n = Math.random() < .22 ? 3 : 1, base = Math.floor(Math.random() * (BELLS.length - 2));
       for (let i = 0; i < n; i++) bell(nextBell + i * .24, BELLS[Math.min(BELLS.length - 1, base + i * (Math.random() < .5 ? 1 : 2))], n > 1 ? .04 : .055, sparkIn);
-      nextBell += 1.1 + Math.random() * 3.4;
+      nextBell += (1.1 + Math.random() * 3.4) * (1 - .55 * tens);
     }
+    if (tens >= .45) {
+      nextPulse = Math.max(nextPulse, ctx.currentTime + .05);
+      while (nextPulse < ahead) { pulse(nextPulse, tens); nextPulse += tens >= .9 ? .45 : .7; }
+    }
+  }
+  function tension(t) {   // 0 = ruhig, 1 = letzter Versuch / letzte Sekunden: Filter heller, Glocken dichter, Puls
+    tens = Math.max(0, Math.min(1, t || 0));
+    if (ctx && lp) lp.frequency.setTargetAtTime(950 + 1100 * tens, ctx.currentTime, 1.5);
   }
   function ramp(target, sec) {
     const t = ctx.currentTime;
@@ -565,10 +751,11 @@ const Snd = (() => {
     if (document.hidden) ctx.suspend(); else if (musicOn) ctx.resume();
   });
   return {
-    music, get musicOn() { return musicOn; },
+    music, tension, get musicOn() { return musicOn; },
     set fx(v) { fxOn = v; }, get fx() { return fxOn; },
     place: c => tone(hz(BELLS[c]), 0, .14, "triangle", .06),
     clear: () => tone(196, 0, .08, "sine", .04),
+    solved: () => [76, 79, 84].forEach((m, i) => tone(hz(m), i * .07, .3, "triangle", .055)),
     send: () => tone(240, 0, .26, "sawtooth", .025, 960),
     won: () => { whoosh(); [69, 72, 76, 79, 81, 84].forEach((m, i) => tone(hz(m), .25 + i * .085, .5, "triangle", .055)); },
     lost: () => { tone(330, 0, .8, "sine", .06, 60); tone(347, .02, .8, "sawtooth", .015, 55); },
@@ -611,6 +798,7 @@ function place(c) {
   if (G.over) return;
   const i = G.cur.indexOf(null);
   if (i < 0) return;
+  if (ui.kind === "blitz" && !G.blitz.end) G.blitz.end = Date.now() + BLITZ_MS;   // die Uhr startet mit der ersten Glyphe
   G.cur[i] = c; persist(); Snd.place(c); buzz(8); render();
 }
 function clearAt(i) {
@@ -623,8 +811,10 @@ function undo() {
 }
 function finish(won) {
   G.over = won ? "won" : "lost";
+  G.ana = analyse(MODES[ui.mode], G.guesses);
   justEnded = true;
   count(won);
+  if (won && ui.kind === "tag" && logWin()) setTimeout(() => toast("Neuer Stern im Logbuch"), 1400);
   if (won) { Snd.won(); Sky.warp(1700); buzz([20, 40, 20, 40, 60]); }
   else { Snd.lost(); buzz(120); }
 }
@@ -635,6 +825,7 @@ function submit() {
   G.guesses.push({ code: [...G.cur], ...r });
   G.cur = Array(m.len).fill(null);
   fresh = G.guesses.length - 1;
+  if (ui.kind === "blitz") { blitzStep(r); persist(); render(); return; }
   if (r.exact === m.len) finish(true);
   else if (G.guesses.length >= m.tries) finish(false);
   else { Snd.send(); buzz(15); }
@@ -643,7 +834,33 @@ function submit() {
 function giveUp() {
   if (G.over || ui.kind !== "frei" || !G.guesses.length) return;
   if (!window.confirm("Signal aufgeben? Es zählt als nicht entschlüsselt.")) return;
-  G.over = "lost"; G.gaveUp = true; justEnded = true; count(false); Snd.lost(); persist(); render();
+  G.over = "lost"; G.gaveUp = true; G.ana = analyse(MODES[ui.mode], G.guesses); justEnded = true;
+  count(false); Snd.lost(); persist(); render();
+}
+
+// Blitz: drei Minuten, nach jedem Code (geknackt oder nicht) sofort der nächste
+function blitzStep(r) {
+  const m = MODES[ui.mode], b = G.blitz;
+  if (r.exact === m.len) { b.solved++; Snd.solved(); Sky.warp(450); buzz([15, 30, 15]); toast(`Geknackt! ${b.solved} im Kasten`); }
+  else if (G.guesses.length >= m.tries) { b.failed++; Snd.lost(); buzz(80); toast("Nicht geknackt, nächster Code"); }
+  else { Snd.send(); buzz(15); return; }
+  G.secret = makeSecret(m, cryptoInt); G.guesses = []; G.cur = Array(m.len).fill(null); fresh = -1;
+}
+function endBlitz() {
+  G.over = "time"; justEnded = true;
+  G.blitz.record = countBlitz();
+  if (G.blitz.solved) { Snd.won(); Sky.warp(1200); } else Snd.lost();
+  persist(); render();
+}
+const mmss = ms => { const sec = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`; };
+function blitzTick() {
+  if (ui.kind !== "blitz" || !G.blitz || !G.blitz.end || G.over) return;
+  const left = G.blitz.end - Date.now();
+  if (left <= 0) { endBlitz(); return; }
+  const t = $("timer");
+  if (t) t.textContent = mmss(left);
+  $("cap").classList.toggle("low", left < 20000);
+  Snd.tension(tensionNow());
 }
 function freshGame() { G = newGame(); persist(); render(); }
 function switchTo(kind, mode) {
@@ -656,7 +873,8 @@ function shareText() {
   const lines = G.guesses.map(g => "●".repeat(g.exact) + "○".repeat(g.near) + "·".repeat(m.len - g.exact - g.near));
   const head = `XENOGLYPH · Tagessignal ${dmy(today)} · ${m.label}`;
   const res = G.over === "won" ? `Entschlüsselt in ${n}/${m.tries}` : `Signal verloren (${n}/${m.tries})`;
-  return [head, res, "", ...lines, "", location.origin + location.pathname].join("\n");
+  const ana = G.ana ? `Mögliche Codes: ${G.ana.steps.join(" › ")}` : null;
+  return [head, res, ana, "", ...lines, "", SHARE_URL].filter(x => x !== null).join("\n");
 }
 async function share() {
   const text = shareText();
@@ -673,21 +891,60 @@ function untilNext() {
 }
 
 // --- Darstellung ----------------------------------------------------------------
-function render() {
+function tensionNow() {
   const m = MODES[ui.mode];
-  $("sub").textContent = ui.kind === "tag" ? `Tagessignal · ${weekday(today)} ${dmy(today).slice(0, 6)}` : "Freies Spiel";
+  if (G.over) return 0;
+  if (ui.kind === "blitz") return G.blitz.end ? .35 + .65 * Math.min(1, 1 - (G.blitz.end - Date.now()) / BLITZ_MS) : 0;
+  const best = G.guesses.reduce((x, g) => Math.max(x, g.exact + g.near * .4), 0) / m.len, left = m.tries - G.guesses.length;
+  return Math.min(1, best * .7 + (left <= 1 ? .45 : G.guesses.length / m.tries * .25));
+}
+function anaBlock(a) {
+  const seq = [];
+  a.steps.forEach((n, i) => {
+    if (i) seq.push(h("i", null, "›"));
+    seq.push(h("b", { class: i && a.impossible.includes(i) ? "bad" : n === 1 ? "one" : null,
+      title: i ? `nach Versuch ${i}` : "vor dem ersten Versuch" }, n.toLocaleString("de-DE")));
+  });
+  const notes = [], sure = a.steps.indexOf(1);
+  if (a.impossible.length) notes.push(`${a.impossible.length > 1 ? "Die Versuche" : "Versuch"} ${a.impossible.join(", ")} ${a.impossible.length > 1 ? "konnten" : "konnte"} gar nicht der Code sein.`);
+  if (sure > 0 && sure < a.steps.length - 1) notes.push(`Nach Versuch ${sure} war nur noch ein Code möglich.`);
+  if (!notes.length) notes.push("Jeder Versuch passte zu allem, was die Sonde vorher gesagt hatte.");
+  return h("div", { class: "ana" }, "Mögliche Codes nach jedem Versuch", h("div", { class: "seq" }, seq), h("div", { class: "note" }, notes.join(" ")));
+}
+function scramble(text, seed) {
+  const r = seededInt(seed), sym = "◇◆△▽○◈⊕⊗□∴∵⋄";
+  return [...text].map(ch => /\s/.test(ch) ? ch : sym[r(sym.length)]).join("");
+}
+function msgBlock() {
+  const e = load("log", {})[today], n = e ? e.n : storyDay(), echo = n > MSGS.length ? " · Echo" : "";
+  if (e) return h("div", { class: "msg" }, h("div", { class: "hd" }, `Funkspruch #${n}${echo} · entschlüsselt`), h("div", { class: "tx" }, msgText(n)));
+  return h("div", { class: "msg locked" }, h("div", { class: "hd" }, `Funkspruch #${n}${echo} · verschlüsselt`),
+    h("div", { class: "tx", "aria-label": "verschlüsselter Text" }, scramble(msgText(n), `xenoglyph|msg|${n}`)),
+    h("div", { class: "hint" }, "Knacke heute ein Tagessignal, egal welche Stufe, dann liest du ihn."));
+}
+
+function render() {
+  const m = MODES[ui.mode], n = G.guesses.length, blitz = ui.kind === "blitz";
+  $("sub").textContent = ui.kind === "tag" ? `Tagessignal · ${weekday(today)} ${dmy(today).slice(0, 6)}` : blitz ? "Blitz · 3 Minuten" : "Freies Spiel";
 
   $("kind").replaceChildren(...Object.entries(KINDS).map(([k, label]) =>
     h("button", { type: "button", "aria-pressed": String(k === ui.kind), onclick: () => switchTo(k) }, label)));
   $("modes").replaceChildren(...Object.entries(MODES).map(([k, mm]) =>
     h("button", { type: "button", "aria-pressed": String(k === ui.mode), onclick: () => switchTo(null, k) }, mm.label, h("small", null, mm.sub))));
 
-  const n = G.guesses.length;
   const cap = $("cap");
-  cap.className = `cap${G.over ? ` ${G.over}` : ""}`;
-  cap.replaceChildren(h("span", { class: "dot" }),
-    G.over === "won" ? "Kontakt" : G.over === "lost" ? "Kein Signal" : "Empfang läuft",
-    h("span", { class: "cnt" }, G.over ? `${n}/${m.tries}` : `Versuch ${n + 1}/${m.tries}`));
+  if (blitz) {
+    const bl = G.blitz, left = bl.end ? bl.end - Date.now() : BLITZ_MS;
+    cap.className = `cap${G.over ? (bl.solved ? " won" : " lost") : left < 20000 ? " low" : ""}`;
+    cap.replaceChildren(h("span", { class: "dot" }), G.over ? "Zeit um" : "Blitz",
+      G.over ? null : h("span", { class: "timer", id: "timer" }, mmss(left)),
+      h("span", { class: "cnt" }, `${bl.solved} geknackt`));
+  } else {
+    cap.className = `cap${G.over ? ` ${G.over}` : ""}`;
+    cap.replaceChildren(h("span", { class: "dot" }),
+      G.over === "won" ? "Kontakt" : G.over === "lost" ? "Kein Signal" : "Empfang läuft",
+      h("span", { class: "cnt" }, G.over ? `${n}/${m.tries}` : `Versuch ${n + 1}/${m.tries}`));
+  }
 
   // Schirm: gesendete Zeilen, die aktuelle Zeile, der Rest gedimmt (nach Spielende weg)
   const board = $("board");
@@ -720,7 +977,16 @@ function render() {
 
   // Konsole: Glyphen + Senden, oder das Ergebnis
   let dock;
-  if (G.over) {
+  if (G.over === "time") {
+    const bl = G.blitz;
+    dock = h("section", { class: `end ${bl.solved ? "won" : "lost"}`, "aria-live": "polite" },
+      h("h2", null, "Zeit abgelaufen"),
+      h("p", null, `${bl.solved} ${bl.solved === 1 ? "Code" : "Codes"} geknackt${bl.failed ? `, ${bl.failed} verpasst` : ""}.`),
+      bl.record ? h("p", { class: "rec" }, "Neuer Bestwert!") : null,
+      h("div", { class: "buttons", style: "margin-top:16px" },
+        h("button", { type: "button", class: "btn primary", onclick: freshGame }, "Nochmal", h("kbd", null, "Enter"))));
+  } else if (G.over) {
+    if (!G.ana) { G.ana = analyse(m, G.guesses); persist(); }
     const won = G.over === "won";
     const buttons = ui.kind === "tag"
       ? [h("button", { type: "button", class: "btn primary", onclick: share }, "Ergebnis teilen"),
@@ -730,11 +996,15 @@ function render() {
       h("h2", null, won ? "Kontakt hergestellt" : "Signal verloren"),
       h("p", null, won ? `Entschlüsselt in ${n} von ${m.tries} Versuchen.` : G.gaveUp ? "Aufgegeben. Die Sonde sendete:" : "Die Sonde sendete:"),
       h("div", { class: "gl" }, G.secret.map(c => glyph(c))),
+      ui.kind === "tag" ? msgBlock() : null,
+      anaBlock(G.ana),
       h("div", { class: "buttons" }, buttons),
       ui.kind === "tag" ? h("div", { class: "next", id: "countdown" }, `Nächstes Tagessignal in ${untilNext()}`) : null);
   } else {
-    dock = h("section", null,
-      h("div", { class: "legend" }, legendChip("hit", ICON_HIT, "n"), " richtige Stelle · ", legendChip("near", ICON_NEAR, "n"), " im Signal, falsche Stelle"),
+    const legend = blitz && !G.blitz.end
+      ? h("div", { class: "legend" }, "Die Uhr startet mit der ersten Glyphe: 3 Minuten, so viele Codes wie möglich.")
+      : h("div", { class: "legend" }, legendChip("hit", ICON_HIT, "n"), " richtige Stelle · ", legendChip("near", ICON_NEAR, "n"), " im Signal, falsche Stelle");
+    dock = h("section", null, legend,
       h("div", { class: `palette c${m.colors}` },
         [...Array(m.colors).keys()].map(c => h("button", { type: "button", "aria-label": GLYPHS[c][0], title: `${GLYPHS[c][0]} (${c + 1})`, onclick: () => place(c) },
           glyph(c), h("span", { class: "key", "aria-hidden": "true" }, c + 1)))),
@@ -748,10 +1018,26 @@ function render() {
 
   const st = load("stats", {})[`${ui.kind}.${ui.mode}`];
   if (st && st.played) {
-    const tiles = [[`${st.won}/${st.played}`, "entschlüsselt"], [st.won ? (st.tries / st.won).toFixed(1).replace(".", ",") : "–", "Ø Versuche"],
-      ui.kind === "tag" ? [String(st.last === today || st.last === dayBefore(today) ? st.streak : 0), "Tage in Serie"] : [st.best ? String(st.best) : "–", "Bestwert"]];
+    const tiles = blitz
+      ? [[String(st.best), "Bestwert"], [(st.total / st.played).toFixed(1).replace(".", ","), "Ø Codes"], [String(st.played), "Runden"]]
+      : [[`${st.won}/${st.played}`, "entschlüsselt"], [st.won ? (st.tries / st.won).toFixed(1).replace(".", ",") : "–", "Ø Versuche"],
+         ui.kind === "tag" ? [String(st.last === today || st.last === dayBefore(today) ? st.streak : 0), "Tage in Serie"] : [st.best ? String(st.best) : "–", "Bestwert"]];
     $("stats").replaceChildren(...tiles.map(([v, l]) => h("div", { class: "tile" }, h("div", { class: "v" }, v), h("div", { class: "l" }, l))));
   } else $("stats").replaceChildren();
+
+  Snd.tension(tensionNow());
+
+  // Frisch entschlüsselter Funkspruch tippt sich ein
+  if (justEnded && G.over === "won" && ui.kind === "tag" && !still) {
+    const tx = $("dock").querySelector(".msg:not(.locked) .tx");
+    if (tx) {
+      const full = tx.textContent, box = tx.parentElement;
+      let i = 0;
+      tx.textContent = ""; box.classList.add("typing");
+      const step = () => { i++; tx.textContent = full.slice(0, i); if (i < full.length) setTimeout(step, 24); else box.classList.remove("typing"); };
+      setTimeout(step, 900);
+    }
+  }
 
   // Am Handy ist die Konsole unten angeheftet: nach dem Senden die nächste Zeile darüber holen,
   // nach dem letzten Zug das Ergebnis in den Blick
@@ -764,6 +1050,41 @@ function render() {
     document.documentElement.style.setProperty("--dockh", `${sticky ? $("dock").offsetHeight + 8 : 12}px`);
     requestAnimationFrame(() => { const cur = board.querySelector(".row.cur"); if (cur) cur.scrollIntoView({ block: "nearest", behavior }); });
   }
+}
+
+// --- Logbuch: Sternbild und Funksprüche ------------------------------------------
+function drawConstellation(log, days) {
+  const svg = $("stars"), SVGNS = "http://www.w3.org/2000/svg";
+  const mk = (tag, attrs, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; return e; };
+  svg.replaceChildren();
+  const bg = seededInt("xenoglyph|himmel");
+  for (let i = 0; i < 80; i++) svg.append(mk("circle", { class: "bgst", cx: bg(320), cy: bg(190), r: ((bg(8) + 3) / 16).toFixed(2) }));
+  // Jeder Tag ein Schritt vom vorigen Stern aus (Richtung und Weite aus dem Datum), am Rand zurückgespiegelt
+  let x = 160, y = 95;
+  const pts = days.map((d, i) => {
+    const r = seededInt(`xenoglyph|stern|${d}`), ang = r(360) * Math.PI / 180, dist = 24 + r(30);
+    if (i) { x += Math.cos(ang) * dist; y += Math.sin(ang) * dist; }
+    if (x < 14) x = 28 - x; if (x > 306) x = 612 - x;
+    if (y < 14) y = 28 - y; if (y > 176) y = 352 - y;
+    return { d, x, y, e: log[d] };
+  });
+  pts.forEach((p, i) => { const q = pts[i - 1]; if (q && dayBefore(p.d) === q.d) svg.append(mk("line", { x1: q.x.toFixed(1), y1: q.y.toFixed(1), x2: p.x.toFixed(1), y2: p.y.toFixed(1) })); });
+  pts.forEach(p => {
+    const c = mk("circle", { class: `st${p.d === today ? " today" : ""}`, cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: (1.8 + (p.e.modes || []).length * .9).toFixed(1) });
+    c.append(mk("title", {}, `${dmy(p.d)} · Funkspruch #${p.e.n} · ${(p.e.modes || []).map(k => MODES[k] ? MODES[k].label : k).join(", ")}`));
+    svg.append(c);
+  });
+  if (!pts.length) svg.append(mk("text", { x: 160, y: 99, "text-anchor": "middle" }, "Noch leer. Jedes geknackte Tagessignal setzt einen Stern."));
+}
+function openLog() {
+  const log = load("log", {}), days = Object.keys(log).sort();
+  drawConstellation(log, days);
+  $("lbstat").textContent = `${days.length} ${days.length === 1 ? "Stern" : "Sterne"} · verbunden, wenn Tage aufeinander folgen · größer, je mehr Stufen am Tag`;
+  $("logs").replaceChildren(...(days.length
+    ? [...days].reverse().map(d => h("div", { class: "msg" },
+        h("div", { class: "hd" }, `Funkspruch #${log[d].n}${log[d].n > MSGS.length ? " · Echo" : ""} · ${dmy(d)}`), h("div", { class: "tx" }, msgText(log[d].n))))
+    : [h("p", { class: "lbstat" }, "Noch keine Funksprüche. Knacke ein Tagessignal.")]));
+  $("logbook").showModal();
 }
 
 // --- Himmel: Sternenfeld, durch das man langsam fliegt; Warp beim Entschlüsseln --
@@ -855,6 +1176,7 @@ Snd.fx = load("sound", true);
 $("rules-hit").replaceWith(legendChip("hit", ICON_HIT, "n"));
 $("rules-near").replaceWith(legendChip("near", ICON_NEAR, "n"));
 $("help").addEventListener("click", () => $("rules").showModal());
+$("lbbtn").addEventListener("click", openLog);
 $("rules").addEventListener("close", () => save("seen", true));
 $("music").addEventListener("click", toggleMusic);
 $("sound").addEventListener("click", () => { Snd.fx = !Snd.fx; save("sound", Snd.fx); syncAudioButtons(); if (Snd.fx) Snd.place(4); });
@@ -864,13 +1186,13 @@ if (musicWanted) {
   addEventListener("pointerdown", kick, { once: true }); addEventListener("keydown", kick, { once: true });
 }
 document.addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $("rules").open) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || $("rules").open || $("logbook").open) return;
   const m = MODES[ui.mode];
   if (/^[1-8]$/.test(e.key) && +e.key <= m.colors) { place(+e.key - 1); e.preventDefault(); }
   else if (e.key === "Backspace") { undo(); e.preventDefault(); }
   else if (e.key === "m" || e.key === "M") { toggleMusic(); e.preventDefault(); }
   else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
-    if (G.over && ui.kind === "frei") freshGame(); else submit();
+    if (G.over && ui.kind !== "tag") freshGame(); else submit();
     e.preventDefault();
   }
 });
@@ -882,6 +1204,7 @@ syncAudioButtons();
 Sky.start();
 render();
 setInterval(tick, 30000);
+setInterval(blitzTick, 250);
 if (!still) setTimeout(shootingStar, 3500);
 if (!load("seen", false)) { try { $("rules").showModal(); } catch { /* alter Browser: Anleitung über ? */ } }
 </script>
