@@ -19,6 +19,8 @@
   Dazu: Auswertung nach jeder Runde (mögliche Codes je Versuch), Musik, die mit der Spannung wächst, ein Funkspruch je
   Tag (Geschichte ab STORY_START, freigeschaltet durch ein geknacktes Tagessignal), das Sternbild im Logbuch und der
   Blitz-Modus (3 Minuten, so viele Codes wie möglich).
+  Look: Röhrenschirm, dessen Rauschen mit dem Fortschritt nachlässt, Telemetrie (Radar, Ziel-Distanz, Oszilloskop),
+  Parallaxe am Desktop, Lichtstrahl beim Senden, Sonde und Hyperraum-Ringe beim Sieg, VHS-Störung beim Verlust (KK 16.12.).
 -->
 <style>
   :root {
@@ -322,8 +324,78 @@
     footer { height: 40px; }
   }
 
+  /* --- Röhre und Brücke: Rauschen, Telemetrie, Strahl, Sprung ----------- */
+  :root { --px: 0; --py: 0; --blur: 0px; --roll: .3; }
+  .nebula.a { translate: calc(var(--px) * -40px) calc(var(--py) * -30px); }
+  .nebula.b { translate: calc(var(--px) * -22px) calc(var(--py) * -16px); }
+  #sky { scale: 1.05; translate: calc(var(--px) * -12px) calc(var(--py) * -9px); }
+  .planet { translate: calc(var(--px) * -60px) calc(var(--py) * -40px); }
+  .galaxy { translate: calc(var(--px) * -26px) calc(var(--py) * -18px); }
+  .screen { border-radius: 26px / 32px; padding: 12px 10px 10px;
+            box-shadow: inset 0 0 70px 6px rgba(0, 0, 0, .8), 0 0 0 7px #0a0b18, 0 0 0 8px rgba(255, 255, 255, .08), 0 24px 60px -24px #000; }
+  .screen::after { background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .26) 0 1px, transparent 1px 3px); z-index: 3; }
+  .cap, .board { position: relative; z-index: 1;
+                 filter: drop-shadow(1.2px 0 0 rgba(255, 40, 90, .5)) drop-shadow(-1.2px 0 0 rgba(40, 220, 255, .5)); }
+  .board .row:not(.cur) { filter: blur(var(--blur)); }
+  .g svg { filter: drop-shadow(0 0 2.5px currentColor) drop-shadow(0 0 6px color-mix(in srgb, currentColor 60%, transparent)); }
+  .crt { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; z-index: 2; }
+  .crt .noise { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: screen; opacity: .3; }
+  .crt .roll { position: absolute; left: 0; right: 0; height: 22%; opacity: var(--roll); animation: roll 4.5s linear infinite;
+               background: linear-gradient(transparent, rgba(255, 255, 255, .07) 45%, rgba(255, 255, 255, .12) 50%, transparent); }
+  @keyframes roll { from { top: -25%; } to { top: 105%; } }
+  .crt .tear { position: absolute; left: 0; right: 0; height: 8px; background: rgba(255, 255, 255, .5); mix-blend-mode: overlay; }
+  .crt .probe { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; }
+  .crt .probe.on { animation: probe 3.6s ease-in-out .5s both; }
+  .crt .probe svg { width: 58%; max-width: 380px; height: auto; stroke: #6de8ff; fill: none; stroke-width: 1.2; filter: drop-shadow(0 0 6px #3de6ff); }
+  @keyframes probe { 0% { opacity: 0; scale: .9; } 30% { opacity: .55; } 70% { opacity: .45; } 100% { opacity: 0; scale: 1.04; } }
+  .screen.glitch { animation: none; }
+  .screen.glitch .board { animation: vhs 1.3s steps(6) both; }
+  @keyframes vhs { 20% { transform: skewX(14deg) translateX(-12px); filter: hue-rotate(120deg) saturate(3) drop-shadow(6px 0 0 #f05) drop-shadow(-6px 0 0 #0ef); }
+    40% { transform: skewX(-9deg) translateX(9px) scaleY(1.04); } 60% { transform: translateY(-14px); clip-path: inset(10% 0 30% 0); }
+    80% { transform: translateY(8px) skewX(5deg); clip-path: inset(40% 0 5% 0); } }
+  .brk { position: absolute; width: 22px; height: 22px; border: 2px solid #6de8ff; pointer-events: none; filter: drop-shadow(0 0 4px #3de6ff); z-index: 3; }
+  .brk.tl { left: -12px; top: -12px; border-right: 0; border-bottom: 0; border-top-left-radius: 8px; }
+  .brk.tr { right: -12px; top: -12px; border-left: 0; border-bottom: 0; border-top-right-radius: 8px; }
+  .brk.bl { left: -12px; bottom: -12px; border-right: 0; border-top: 0; border-bottom-left-radius: 8px; }
+  .brk.br { right: -12px; bottom: -12px; border-left: 0; border-top: 0; border-bottom-right-radius: 8px; }
+  .telemetry { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; margin: 8px 4px 2px; padding: 8px 10px;
+               border-radius: 12px; border: 1px solid rgba(109, 232, 255, .22); background: rgba(6, 20, 30, .45);
+               font: 600 9.5px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #8fefff; }
+  .telemetry .radar { width: 58px; height: 58px; flex: none; }
+  .telemetry .tm { flex: none; min-width: 76px; }
+  .telemetry .tm b { display: block; font-size: 17px; letter-spacing: .03em; color: #fff; text-shadow: 0 0 10px #3de6ff; }
+  .telemetry .oscw { flex: 1; min-width: 0; color: #6dffb0; }
+  .telemetry .osc { display: block; width: 100%; height: 40px; margin-top: 3px; border-radius: 8px; background: rgba(0, 20, 10, .55);
+                    box-shadow: inset 0 0 16px rgba(0, 0, 0, .9), 0 0 0 1px rgba(109, 255, 176, .18); }
+  .beam { position: fixed; height: 3px; transform-origin: 0 50%; pointer-events: none; z-index: 40; border-radius: 2px;
+          background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 70%, #6de8ff); box-shadow: 0 0 12px #3de6ff, 0 0 30px #8f7bff; }
+  .row.fresh::before { content: "Dekodiere"; position: absolute; right: 16px; top: 50%; translate: 0 -50%; z-index: 2;
+    font: 600 10.5px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: #6de8ff; animation: dec .7s linear both; }
+  @keyframes dec { 0%, 30%, 60% { opacity: 1; } 15%, 45%, 75% { opacity: .3; } 99% { opacity: 1; } 100% { opacity: 0; } }
+  .row.fresh .fb { animation: pop .3s .7s ease-out both; }
+  .row.fresh .g svg > *, .g.draw svg > * { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .7s ease-out forwards; }
+  .row.fresh .g svg > .f, .g.draw svg > .f { stroke-dasharray: none; opacity: 0; animation: fadein .3s .55s forwards; }
+  .row.fresh .g:nth-child(2) svg > * { animation-delay: .1s; } .row.fresh .g:nth-child(3) svg > * { animation-delay: .2s; }
+  .row.fresh .g:nth-child(4) svg > * { animation-delay: .3s; } .row.fresh .g:nth-child(5) svg > * { animation-delay: .4s; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes fadein { to { opacity: 1; } }
+  .tunnel { position: fixed; inset: 0; pointer-events: none; z-index: 30; display: grid; place-items: center; overflow: hidden; }
+  .tunnel i { position: absolute; width: 20vmin; height: 20vmin; border-radius: 50%; border: 2px solid rgba(109, 255, 176, .8);
+              box-shadow: 0 0 30px rgba(109, 255, 176, .6), inset 0 0 30px rgba(109, 255, 176, .4); animation: ringfly 1.6s ease-in both; }
+  @keyframes ringfly { from { scale: .05; opacity: 0; } 30% { opacity: 1; } to { scale: 9; opacity: 0; } }
+  @media (min-width: 900px) {
+    .layout { perspective: 1500px; }
+    .screen { transform: rotateY(calc(var(--px) * 5deg)) rotateX(calc(var(--py) * -4deg)); }
+    .telemetry { gap: 16px; padding: 10px 12px; font-size: 10.5px; }
+    .telemetry .radar { width: 76px; height: 76px; }
+    .telemetry .tm b { font-size: 20px; }
+    .telemetry .osc { height: 52px; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
+    .row.fresh .g svg > *, .g.draw svg > * { stroke-dashoffset: 0; } .row.fresh .g svg > .f { opacity: 1; }
+    .row.fresh::before { content: none; }
   }
 </style>
 </head>
@@ -357,8 +429,20 @@
     <div class="seg" id="kind"></div>
     <div class="modes" id="modes"></div>
     <section class="screen" id="screen">
+      <div class="crt" aria-hidden="true">
+        <canvas class="noise" id="noise" width="200" height="130"></canvas><i class="roll"></i>
+        <div class="probe" id="probe"><svg viewBox="0 0 120 80"><ellipse cx="60" cy="24" rx="22" ry="8"/><path d="M38 24q22 22 44 0M60 32v10"/>
+          <rect x="50" y="42" width="20" height="16" rx="2"/><path d="M50 50H14v-8h36M70 50h36v-8H70M18 42v16M26 42v16M34 42v16M42 42v16M78 42v16M86 42v16M94 42v16M102 42v16M60 16V4"/>
+          <circle cx="60" cy="3" r="2"/><path d="M14 58h36M70 58h36"/></svg></div>
+      </div>
+      <i class="brk tl"></i><i class="brk tr"></i><i class="brk bl"></i><i class="brk br"></i>
       <div class="cap" id="cap"></div>
       <ul class="board" id="board" aria-label="Versuche"></ul>
+      <div class="telemetry" aria-hidden="true">
+        <canvas class="radar" id="radar" width="168" height="168"></canvas>
+        <div class="tm">Ziel-Distanz<b id="tm-dist">–</b>mögliche Codes</div>
+        <div class="oscw"><span id="tm-sig">Signal 0 %</span><canvas class="osc" id="osc" width="900" height="120"></canvas></div>
+      </div>
     </section>
     <div class="dock" id="dock"></div>
     <div class="stats" id="stats"></div>
@@ -808,7 +892,7 @@ function place(c) {
   const i = G.cur.indexOf(null);
   if (i < 0) return;
   if (ui.kind === "blitz" && !G.blitz.end) G.blitz.end = Date.now() + BLITZ_MS;   // die Uhr startet mit der ersten Glyphe
-  G.cur[i] = c; persist(); Snd.place(c); buzz(8); render();
+  G.cur[i] = c; persist(); Snd.place(c); buzz(8); FX.drawAt = i; render();
 }
 function clearAt(i) {
   if (G.over || G.cur[i] == null) return;
@@ -830,6 +914,7 @@ function finish(won) {
 function submit() {
   const m = MODES[ui.mode];
   if (G.over || G.cur.includes(null)) return;
+  FX.beam();
   const r = score(G.secret, G.cur);
   G.guesses.push({ code: [...G.cur], ...r });
   G.cur = Array(m.len).fill(null);
@@ -850,7 +935,7 @@ function giveUp() {
 // Blitz: drei Minuten, nach jedem Code (geknackt oder nicht) sofort der nächste
 function blitzStep(r) {
   const m = MODES[ui.mode], b = G.blitz;
-  if (r.exact === m.len) { b.solved++; Snd.solved(); Sky.warp(450); buzz([15, 30, 15]); toast(`Geknackt! ${b.solved} im Kasten`); }
+  if (r.exact === m.len) { b.solved++; Snd.solved(); Sky.warp(450); FX.rings(2); buzz([15, 30, 15]); toast(`Geknackt! ${b.solved} im Kasten`); }
   else if (G.guesses.length >= m.tries) { b.failed++; Snd.lost(); buzz(80); toast("Nicht geknackt, nächster Code"); }
   else { Snd.send(); buzz(15); return; }
   G.secret = makeSecret(m, cryptoInt); G.guesses = []; G.cur = Array(m.len).fill(null); fresh = -1;
@@ -1043,6 +1128,7 @@ function render() {
   } else $("stats").replaceChildren();
 
   Snd.tension(tensionNow());
+  FX.after(justEnded);
 
   // Frisch entschlüsselter Funkspruch tippt sich ein
   if (justEnded && G.over === "won" && ui.kind === "tag" && !still) {
@@ -1161,6 +1247,123 @@ const Sky = (() => {
   addEventListener("resize", () => { clearTimeout(resize.t); resize.t = setTimeout(resize, 150); });
   return { start() { resize(); run(); }, warp(ms) { if (still) return; target = 1.5; setTimeout(() => { target = CRUISE; }, ms); } };
 })();
+// --- Röhre und Brücke: Rauschen nach Fortschritt, Telemetrie, Parallaxe, Strahl, Sprung ---------
+// Das Rauschen auf dem Schirm wird schwächer, je näher die beste Zeile am Code ist; die Telemetrie zeigt, wie viele
+// Codes zu allen Antworten noch passen (dieselbe Rechnung wie die Auswertung nach der Runde).
+const FX = (() => {
+  const root = document.documentElement.style, desk = matchMedia("(hover: hover) and (min-width: 900px)");
+  const nc = $("noise"), nx = nc.getContext("2d"), img = nx.createImageData(nc.width, nc.height);
+  const rc = $("radar").getContext("2d"), oc = $("osc"), ox = oc.getContext("2d");
+  let noise = 1, extra = 0, phase = 0, sweep = 0, shown = 0, raf = 0, left = null, leftKey = "";
+  let tx = 0, ty = 0, px = 0, py = 0, lastMove = -1e9;
+  addEventListener("pointermove", e => { if (e.pointerType !== "mouse") return; tx = e.clientX / innerWidth * 2 - 1; ty = e.clientY / innerHeight * 2 - 1; lastMove = performance.now(); });
+  const prog = () => G.over === "won" ? 1 : G.guesses.reduce((x, g) => Math.max(x, (g.exact + g.near * .5) / MODES[ui.mode].len), 0);
+  function target() {
+    if (G.over === "won" || (G.over === "time" && G.blitz.solved)) return 0;
+    if (G.over) return 1;
+    return Math.max(0, 1 - prog() * 1.05);
+  }
+  function snow() {
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = Math.random() * 255; d[i] = v; d[i + 1] = v; d[i + 2] = v * 1.1; d[i + 3] = 255; }
+    nx.putImageData(img, 0, 0);
+  }
+  function paint(t) {
+    noise += (target() + extra - noise) * .03; extra *= .985;
+    const n = Math.min(1.2, noise);
+    snow();
+    nc.style.opacity = (.01 + n * .045).toFixed(3);
+    root.setProperty("--blur", `${(n * .15).toFixed(2)}px`);
+    root.setProperty("--roll", (.04 + n * .12).toFixed(2));
+    $("board").style.translate = Math.random() < n * .015 ? `${((Math.random() - .5) * 3 * n).toFixed(1)}px 0` : "";
+    // Parallaxe und Kippen: Maus, ohne Maus am Desktop ein langsames Schwanken
+    if (desk.matches) {
+      if (t - lastMove > 2500) { tx = Math.sin(t / 2300) * .7; ty = Math.sin(t / 3100) * .5; }
+      px += (tx - px) * .05; py += (ty - py) * .05;
+      root.setProperty("--px", px.toFixed(3)); root.setProperty("--py", py.toFixed(3));
+    }
+    // Oszilloskop: je näher am Code, desto sauberer die Welle
+    const W = oc.width, H = oc.height;
+    ox.fillStyle = "rgba(0,12,6,.35)"; ox.fillRect(0, 0, W, H);
+    ox.strokeStyle = "#6dffb0"; ox.lineWidth = 3; ox.shadowColor = "#6dffb0"; ox.shadowBlur = 12;
+    ox.beginPath(); phase += .09;
+    for (let x = 0; x <= W; x += 4) {
+      const k = x / W * 6.283 * 3;
+      const dirt = Math.sin(k * 2.7 - phase * 1.7) * .5 + Math.sin(k * 7.3 + phase * 3) * .3 + (Math.random() - .5) * 1.4;
+      const y = H / 2 + (Math.sin(k + phase) * (1 - n * .5) + dirt * n * .9) * H * .3;
+      x ? ox.lineTo(x, y) : ox.moveTo(x, y);
+    }
+    ox.stroke(); ox.shadowBlur = 0;
+    $("tm-sig").textContent = `Signal ${Math.round((1 - Math.min(1, n)) * 100)} %`;
+    // Radar: der Punkt rückt näher, je besser die beste Zeile
+    const S = 168, R = 78, p = G.over === "won" ? 1 : prog();
+    shown += (p - shown) * .04; sweep += .035;
+    rc.clearRect(0, 0, S, S); rc.save(); rc.translate(S / 2, S / 2);
+    rc.strokeStyle = "rgba(109,232,255,.35)"; rc.lineWidth = 2;
+    for (const r of [R, R * .66, R * .33]) { rc.beginPath(); rc.arc(0, 0, r, 0, 7); rc.stroke(); }
+    rc.beginPath(); rc.moveTo(-R, 0); rc.lineTo(R, 0); rc.moveTo(0, -R); rc.lineTo(0, R); rc.stroke();
+    const cg = rc.createConicGradient(sweep, 0, 0);
+    cg.addColorStop(0, "rgba(61,230,255,.55)"); cg.addColorStop(.12, "rgba(61,230,255,0)"); cg.addColorStop(1, "rgba(61,230,255,0)");
+    rc.fillStyle = cg; rc.beginPath(); rc.arc(0, 0, R, 0, 7); rc.fill();
+    const ang = -2.2, br = 8 + (1 - shown) * (R - 14), since = ((sweep - ang) % 6.283 + 6.283) % 6.283;
+    rc.fillStyle = G.over === "won" ? `rgba(109,255,176,${Math.max(.3, 1 - since / 4)})` : `rgba(255,120,200,${Math.max(.3, 1 - since / 4)})`;
+    rc.shadowColor = rc.fillStyle; rc.shadowBlur = 14;
+    rc.beginPath(); rc.arc(Math.cos(ang) * br, Math.sin(ang) * br, 7, 0, 7); rc.fill();
+    rc.restore();
+  }
+  function frame(t) { paint(t); raf = requestAnimationFrame(frame); }
+  function run() { if (still || raf || document.hidden) return; raf = requestAnimationFrame(frame); }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { cancelAnimationFrame(raf); raf = 0; } else run(); });
+  function rings(k) {
+    if (still) return;
+    const t = h("div", { class: "tunnel" }, Array.from({ length: k }, (_, i) => h("i", { style: `animation-delay:${i * .22}s` })));
+    document.body.append(t); setTimeout(() => t.remove(), 1700 + k * 220);
+  }
+  return {
+    drawAt: -1,
+    rings,
+    start() { if (still) { noise = target(); paint(0); } else run(); },
+    // Lichtstrahl von „Senden“ zur Zeile
+    beam() {
+      const btn = document.querySelector("#dock .actions .btn.primary"), row = document.querySelector(".row.cur");
+      if (still || !btn || !row) return;
+      const a = btn.getBoundingClientRect(), b = row.getBoundingClientRect();
+      const x1 = a.left + a.width / 2, y1 = a.top + a.height / 2, x2 = b.left + b.width * .55, y2 = b.top + b.height / 2;
+      const beam = h("div", { class: "beam" });
+      Object.assign(beam.style, { left: `${x1}px`, top: `${y1}px`, width: `${Math.hypot(x2 - x1, y2 - y1)}px`, rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` });
+      document.body.append(beam);
+      beam.animate([{ transform: "scaleX(0)", opacity: 1 }, { transform: "scaleX(1)", opacity: 1, offset: .5 }, { transform: "scaleX(1)", opacity: 0 }],
+        { duration: 600, easing: "ease-out" }).onfinish = () => beam.remove();
+    },
+    after(ended) {
+      // Glyphen zeichnen sich Strich für Strich: die frisch gesendete Zeile und die eben gesetzte Glyphe
+      document.querySelectorAll(".row.fresh .g svg > *").forEach(e => e.setAttribute("pathLength", "1"));
+      if (this.drawAt >= 0) {
+        const g = document.querySelector(`.row.cur .gl button:nth-child(${this.drawAt + 1}) .g`);
+        if (g) { g.classList.add("draw"); g.querySelectorAll("svg > *").forEach(e => e.setAttribute("pathLength", "1")); }
+        this.drawAt = -1;
+      }
+      const key = `${ui.kind}|${ui.mode}|${G.secret}|${G.guesses.length}`;
+      if (key !== leftKey) { leftKey = key; left = analyse(MODES[ui.mode], G.guesses).steps.at(-1); }
+      $("tm-dist").textContent = G.over === "won" ? "0" : left.toLocaleString("de-DE");
+      if (still) { noise = target(); paint(0); return; }
+      if (!ended) return;
+      if (G.over === "lost") {
+        const crt = document.querySelector(".crt");
+        for (let i = 0; i < 5; i++) {
+          const tear = h("i", { class: "tear", style: `top:${Math.random() * 90}%` }); crt.append(tear);
+          tear.animate([{ opacity: 0 }, { opacity: 1 }, { opacity: 0 }], { duration: 300, delay: i * 180 }).onfinish = () => tear.remove();
+        }
+        setTimeout(() => { extra = .9; }, 900);
+      }
+      if (G.over === "won" || (G.over === "time" && G.blitz.solved)) {
+        const pr = $("probe"); pr.classList.remove("on"); void pr.offsetWidth; pr.classList.add("on");
+        rings(G.over === "won" ? 6 : 3);
+      }
+    },
+  };
+})();
+
 function shootingStar() {
   if (!still && !document.hidden) {
     const s = document.createElement("div");
@@ -1219,6 +1422,7 @@ dropOldDays(today);
 loadGame();
 syncAudioButtons();
 Sky.start();
+FX.start();
 render();
 setInterval(tick, 30000);
 setInterval(blitzTick, 250);
