@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#03040b">
+<meta name="color-scheme" content="dark">
+<title>Xenoglyph</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2306071a'/%3E%3Cpath d='M12 11.1A1.75 1.75 0 0 1 15.5 11.1 3.5 3.5 0 0 1 8.5 11.1 5.25 5.25 0 0 1 19 11.1 7 7 0 0 1 5 11.1' fill='none' stroke='%238dff5a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<!--
+  Xenoglyph: Code-Knacker im Weltraum-Look, eigene Browser-Seite (KK 15.12.2026). Regeln, Auswertung und Stufen wie
+  das Minihirn aus dem Mini-App-Test vom 15.12. Alles läuft im Browser: kein Server-Aufruf, keine Messung, Spielstand
+  und Statistik in localStorage des Geräts. Das Tagessignal entsteht aus Datum (Europe/Berlin) und Stufe, darum
+  knacken alle am selben Tag denselben Code. Musik und Effekte erzeugt die Seite selbst (Web Audio), keine Dateien
+  von außen. Ausgeliefert von serve.py daneben.
+-->
+<style>
+  :root {
+    --bg: #03040b; --ink: #e9ecff; --dim: #8b90b8; --line: rgba(160, 170, 255, .16);
+    --panel: rgba(12, 15, 36, .72); --hit: #6dffb0; --near: #ffc857; --accent: #8f7bff;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    --gs: 38px;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0; min-height: 100vh; color: var(--ink); overflow-x: hidden; -webkit-tap-highlight-color: transparent;
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* --- Weltraum ----------------------------------------------------------- */
+  .nebula { position: fixed; inset: -30%; z-index: -5; pointer-events: none; will-change: transform; }
+  .nebula.a { background:
+      radial-gradient(34% 28% at 26% 32%, rgba(124, 92, 255, .36), transparent 70%),
+      radial-gradient(26% 22% at 74% 22%, rgba(255, 70, 200, .20), transparent 70%),
+      radial-gradient(38% 32% at 60% 76%, rgba(40, 200, 255, .16), transparent 70%);
+    animation: drift 170s ease-in-out infinite alternate; }
+  .nebula.b { background:
+      radial-gradient(30% 26% at 70% 62%, rgba(255, 120, 80, .14), transparent 70%),
+      radial-gradient(36% 30% at 28% 72%, rgba(90, 255, 200, .10), transparent 70%),
+      radial-gradient(28% 24% at 52% 24%, rgba(150, 110, 255, .22), transparent 70%);
+    animation: drift2 130s ease-in-out infinite alternate, breathe 28s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform: rotate(16deg) scale(1.14); } }
+  @keyframes drift2 { from { transform: rotate(-10deg) scale(1.1); } to { transform: rotate(8deg) scale(1); } }
+  @keyframes breathe { from { opacity: .2; } to { opacity: 1; } }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -4; pointer-events: none; }
+  .galaxy, .planet { display: none; position: fixed; z-index: -3; pointer-events: none; }
+  .galaxy { right: 2vw; bottom: 4vh; width: 40vmin; height: 40vmin; transform: rotate(-28deg) scaleY(.42); opacity: .95; }
+  .galaxy i { position: absolute; inset: 0; border-radius: 50%; filter: blur(1.5px); animation: spin 320s linear infinite;
+    background:
+      radial-gradient(circle, #fff8ee 0 2%, rgba(255, 214, 240, .85) 4%, rgba(190, 160, 255, .35) 12%, transparent 46%),
+      conic-gradient(from 0deg, rgba(170, 150, 255, 0) 0deg, rgba(170, 150, 255, .55) 40deg, rgba(170, 150, 255, 0) 115deg,
+        rgba(255, 130, 220, 0) 180deg, rgba(255, 130, 220, .5) 220deg, rgba(255, 130, 220, 0) 295deg);
+    -webkit-mask: radial-gradient(circle, #000 18%, rgba(0, 0, 0, .6) 40%, transparent 68%);
+            mask: radial-gradient(circle, #000 18%, rgba(0, 0, 0, .6) 40%, transparent 68%); }
+  .galaxy i + i { transform: rotate(60deg) scale(.7); animation-duration: 220s; opacity: .7; }
+  @keyframes spin { to { rotate: 360deg; } }
+  .planet { left: 4vw; bottom: 7vh; width: 20vmin; height: 20vmin; animation: bob 26s ease-in-out infinite alternate; }
+  .planet .body { position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
+    background: radial-gradient(circle at 34% 30%, #ffd0a8 0, #ff8aa8 18%, #a3438f 46%, #3b1758 72%, #140726 100%);
+    box-shadow: inset -2.2vmin -1.6vmin 4vmin rgba(0, 0, 0, .78), 0 0 6vmin rgba(255, 110, 190, .26); }
+  .planet .body::after { content: ""; position: absolute; inset: -20%; opacity: .5;
+    background: repeating-linear-gradient(-16deg, rgba(255, 255, 255, .09) 0 5%, transparent 5% 11%, rgba(60, 0, 60, .18) 11% 14%, transparent 14% 19%);
+    animation: bands 90s ease-in-out infinite alternate; }
+  @keyframes bands { to { transform: translateX(19%); } }
+  .planet .ring { position: absolute; left: -44%; right: -44%; top: 40%; height: 20%; border-radius: 50%;
+    border: .55vmin solid rgba(255, 214, 190, .55); box-shadow: 0 0 1.6vmin rgba(255, 180, 220, .35); transform: rotate(-16deg); }
+  .planet .ring.front { clip-path: inset(50% 0 0 0); }
+  @keyframes bob { to { transform: translateY(-2.4vmin) rotate(3deg); } }
+  .shoot { position: fixed; z-index: -2; width: 140px; height: 1.6px; pointer-events: none; border-radius: 2px;
+           background: linear-gradient(90deg, #fff, rgba(255, 255, 255, 0)); transform: rotate(-24deg);
+           animation: shoot 1.2s ease-out forwards; }
+  @keyframes shoot { from { opacity: 0; translate: 0 0; } 15% { opacity: 1; } to { opacity: 0; translate: -380px 170px; } }
+
+  /* --- Kopf --------------------------------------------------------------- */
+  main { max-width: 440px; margin: 0 auto; padding: calc(10px + env(safe-area-inset-top)) 14px 0; }
+  header { position: relative; text-align: center; padding: 4px 78px 12px; }
+  h1 { margin: 0; font: 700 22px/1.2 var(--mono); letter-spacing: .3em; padding-left: .3em; white-space: nowrap;
+       background: linear-gradient(90deg, #6de8ff, #b48cff, #ff7ad9, #6de8ff) 0 0 / 300% 100%;
+       -webkit-background-clip: text; background-clip: text; color: transparent;
+       filter: drop-shadow(0 0 12px rgba(143, 123, 255, .55)); animation: shimmer 14s linear infinite; }
+  @keyframes shimmer { to { background-position: 300% 0; } }
+  .sub { margin-top: 5px; font: 11.5px/1.3 var(--mono); color: var(--dim); letter-spacing: .12em; text-transform: uppercase; }
+  .scope { display: none; }
+  .tools { position: absolute; top: 2px; display: flex; gap: 6px; }
+  .tools.l { left: 0; } .tools.r { right: 0; }
+  .iconbtn { width: 34px; height: 34px; border-radius: 50%; padding: 0; border: 1px solid var(--line);
+             background: var(--panel); color: var(--dim); display: grid; place-items: center; transition: color .2s, border-color .2s, box-shadow .2s; }
+  .iconbtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .iconbtn[aria-pressed="true"] { color: var(--ink); border-color: rgba(143, 123, 255, .65); box-shadow: 0 0 14px -4px var(--accent); }
+  .iconbtn .on { display: none; } .iconbtn[aria-pressed="true"] .on { display: inline; } .iconbtn[aria-pressed="true"] .off { display: none; }
+  #help { font: 700 16px/1 var(--mono); }
+
+  /* --- Wahl --------------------------------------------------------------- */
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px;
+         background: var(--panel); border: 1px solid var(--line); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .seg button { border: 0; border-radius: 9px; padding: 8px 4px; background: none; color: var(--dim); font-weight: 600; }
+  .seg button[aria-pressed="true"] { background: rgba(143, 123, 255, .22); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(143, 123, 255, .5); }
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 12px; }
+  .modes button { border: 1px solid var(--line); border-radius: 10px; padding: 7px 4px; background: var(--panel);
+                  font-weight: 600; font-size: 14px; line-height: 1.15; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .modes button[aria-pressed="true"] { border-color: rgba(109, 232, 255, .6); background: rgba(61, 230, 255, .12); box-shadow: 0 0 16px -6px #3de6ff; }
+  .modes small { display: block; font-size: 11px; font-weight: 500; line-height: 1.3; color: var(--dim); margin-top: 2px; white-space: nowrap; }
+
+  /* --- Glyphen ------------------------------------------------------------ */
+  .g { position: relative; width: var(--gs); height: var(--gs); border-radius: 50%; flex: none; display: inline-grid; place-items: center;
+       color: var(--c); background: radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--c) 20%, #0a0c1e), #06071a 78%);
+       box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 48%, transparent), 0 0 14px -3px color-mix(in srgb, var(--c) 65%, transparent);
+       transition: transform .15s, box-shadow .2s; }
+  .g svg { width: 62%; height: 62%; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2.1;
+           stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 2.5px currentColor); }
+  .g svg .f { fill: currentColor; stroke: none; }
+  .g.empty { background: rgba(8, 10, 28, .5); box-shadow: none; border: 1.5px dashed rgba(160, 170, 255, .26); }
+  .g.next { border-color: rgba(190, 170, 255, .9); animation: blink 1.3s ease-in-out infinite; }
+  @keyframes blink { 50% { border-color: rgba(190, 170, 255, .25); } }
+
+  /* --- Empfangsschirm ----------------------------------------------------- */
+  .screen { position: relative; border-radius: 18px; padding: 8px 6px 6px;
+            background: linear-gradient(var(--panel), var(--panel)) padding-box,
+                        linear-gradient(135deg, rgba(109, 232, 255, .5), rgba(180, 140, 255, .14) 45%, rgba(255, 122, 217, .5)) border-box;
+            border: 1px solid transparent; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .screen::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+                   background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .022) 0 1px, transparent 1px 3px); }
+  .screen.glitch { animation: glitch .6s steps(2) 1; }
+  @keyframes glitch { 20% { transform: translate(-3px, 1px); filter: hue-rotate(90deg) saturate(2); } 40% { transform: translate(3px, -1px); }
+                      60% { transform: translate(-2px, 0); filter: hue-rotate(-60deg); } 80% { transform: translate(1px, 1px); } }
+  .cap { display: flex; align-items: center; gap: 7px; padding: 2px 8px 7px; font: 600 10.5px/1 var(--mono);
+         letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+  .cap .dot { width: 7px; height: 7px; border-radius: 50%; background: #ff4d6d; box-shadow: 0 0 8px #ff4d6d; animation: rec 1.6s ease-in-out infinite; }
+  .cap.won .dot { background: var(--hit); box-shadow: 0 0 8px var(--hit); animation: none; }
+  .cap.lost .dot { background: var(--dim); box-shadow: none; animation: none; }
+  .cap .cnt { margin-left: auto; }
+  @keyframes rec { 50% { opacity: .25; } }
+  .board { list-style: none; margin: 0; padding: 0; }
+  .board.len5 { --gs: 34px; }
+  .row { position: relative; display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 12px; }
+  .row .n { width: 16px; flex: none; text-align: right; font: 11px var(--mono); color: var(--dim); }
+  .row .gl { display: flex; gap: 6px; }
+  .board.len5 .row .gl { gap: 5px; }
+  .row .gl button { border: 0; padding: 0; background: none; border-radius: 50%; }
+  .row.cur { background: rgba(143, 123, 255, .10); box-shadow: inset 0 0 0 1px rgba(143, 123, 255, .42); scroll-margin: 12px 0 var(--dockh, 180px); }
+  .row.future { opacity: .3; }
+  .row.fresh .g { animation: arrive .45s ease-out both; }
+  .row.fresh .g:nth-child(2) { animation-delay: .05s; } .row.fresh .g:nth-child(3) { animation-delay: .1s; }
+  .row.fresh .g:nth-child(4) { animation-delay: .15s; } .row.fresh .g:nth-child(5) { animation-delay: .2s; }
+  .row.fresh .fb { animation: pop .35s .3s ease-out both; }
+  .row.fresh::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; animation: scan .6s ease-out both;
+                      background: linear-gradient(90deg, transparent, rgba(180, 160, 255, .28) 45%, rgba(255, 255, 255, .5) 50%, transparent 55%) no-repeat;
+                      background-size: 60% 100%; }
+  @keyframes scan { from { background-position: -80% 0; } to { background-position: 220% 0; } }
+  @keyframes arrive { from { filter: brightness(2.4); transform: scale(.82); } }
+  @keyframes pop { from { opacity: 0; transform: scale(.6); } }
+  .row.won { background: rgba(109, 255, 176, .10); box-shadow: inset 0 0 0 1px rgba(109, 255, 176, .5); }
+
+  .fb { margin-left: auto; display: flex; gap: 5px; flex: none; }
+  .fb span { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 36px; height: 26px;
+             padding: 0 6px; border-radius: 8px; font: 700 14px/1 var(--mono); font-variant-numeric: tabular-nums; }
+  .fb svg { width: 11px; height: 11px; flex: none; }
+  .hit { color: var(--hit); background: rgba(109, 255, 176, .11); }
+  .near { color: var(--near); background: rgba(255, 200, 87, .11); }
+  .zero { color: var(--dim); background: rgba(139, 144, 184, .08); }
+  .fb .zero svg { opacity: .55; }
+  .chip { display: inline-flex; align-items: center; gap: 3px; height: 19px; padding: 0 5px; border-radius: 5px;
+          font: 700 11px/1 var(--mono); vertical-align: -3px; }
+  .chip svg { width: 9px; height: 9px; }
+  .legend { margin: 0 0 10px; text-align: center; font-size: 12px; line-height: 1.5; color: var(--dim); }
+
+  /* --- Konsole ------------------------------------------------------------ */
+  .dock { position: sticky; bottom: 0; z-index: 1; margin: 12px -14px 0; padding: 14px 14px calc(12px + env(safe-area-inset-bottom));
+          background: linear-gradient(to top, rgba(3, 4, 11, .97) calc(100% - 12px), rgba(3, 4, 11, 0)); }
+  .dock.over { position: static; background: none; }
+  .palette { display: grid; gap: 8px; justify-items: center; grid-template-columns: repeat(6, 1fr); }
+  .palette.c8 { grid-template-columns: repeat(4, 1fr); }
+  .palette button { position: relative; border: 0; padding: 0; background: none; border-radius: 50%; --gs: 46px; }
+  .palette button:active .g { transform: scale(.9); }
+  .palette .key { display: none; }
+  .actions { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 12px; }
+  .btn { border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-weight: 700; letter-spacing: .02em;
+         background: rgba(20, 24, 54, .9); color: var(--ink); transition: filter .15s, box-shadow .2s, transform .1s; }
+  .btn:active:not(:disabled) { transform: scale(.98); }
+  .btn.primary { border: 0; color: #fff; background: linear-gradient(90deg, #5b4dff, #a24dff 60%, #e24dd0); box-shadow: 0 0 20px -6px #a24dff; }
+  .btn:disabled { opacity: .38; box-shadow: none; cursor: default; }
+  .btn kbd { display: none; }
+  .end { text-align: center; }
+  .end h2 { margin: 0; font: 700 21px/1.2 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+  .end.won h2 { color: var(--hit); text-shadow: 0 0 16px rgba(109, 255, 176, .6); }
+  .end.lost h2 { color: #ff8f8f; text-shadow: 0 0 16px rgba(255, 90, 90, .5); }
+  .end p { margin: 4px 0 0; color: var(--dim); font-size: 14px; }
+  .end .gl { display: flex; gap: 8px; justify-content: center; margin: 12px 0 14px; --gs: 42px; }
+  .end.won .gl .g { animation: glow 1.6s ease-in-out infinite alternate; }
+  @keyframes glow { to { box-shadow: 0 0 0 1px var(--c), 0 0 26px 2px color-mix(in srgb, var(--c) 70%, transparent); } }
+  .end .buttons { display: grid; gap: 8px; }
+  .end .next { margin-top: 10px; font: 12px var(--mono); color: var(--dim); letter-spacing: .06em; }
+  .giveup { display: block; margin: 8px auto 0; border: 0; background: none; color: var(--dim); font-size: 13px;
+            text-decoration: underline; text-underline-offset: 3px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 14px 0 6px; }
+  .tile { padding: 9px 6px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); text-align: center;
+          -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .tile .v { font: 700 18px/1.2 var(--mono); }
+  .tile .l { font-size: 11px; color: var(--dim); margin-top: 2px; }
+  footer { height: 18px; }
+
+  /* --- Anleitung und Hinweis ---------------------------------------------- */
+  dialog { max-width: min(440px, calc(100vw - 28px)); border: 1px solid rgba(143, 123, 255, .45); border-radius: 18px;
+           padding: 18px 18px 14px; background: rgba(11, 13, 34, .96); color: var(--ink); box-shadow: 0 0 50px -10px #8f7bff; }
+  dialog::backdrop { background: rgba(2, 3, 10, .65); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+  dialog h2 { margin: 0 0 8px; font: 700 15px/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: #b9a9ff; }
+  dialog p, dialog li { font-size: 14px; line-height: 1.5; }
+  dialog p { margin: 0 0 9px; }
+  dialog ol { margin: 0 0 9px; padding-left: 20px; }
+  dialog li { margin-bottom: 5px; }
+  dialog .kbd { font: 12px var(--mono); color: var(--dim); }
+  dialog .btn { width: 100%; margin-top: 4px; }
+  @media (hover: none) { dialog .kbd { display: none; } }
+  .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; z-index: 5;
+           padding: 9px 14px; border-radius: 10px; background: #1a1d40; border: 1px solid rgba(143, 123, 255, .5);
+           font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+
+  /* --- Desktop: Schirm links, Konsole rechts ------------------------------ */
+  @media (min-width: 900px) {
+    .galaxy, .planet { display: block; }
+    main { max-width: 1120px; padding: 30px 36px 0; }
+    header { padding: 6px 130px 26px; }
+    h1 { font-size: 54px; letter-spacing: .42em; padding-left: .42em; }
+    .sub { font-size: 13px; margin-top: 8px; letter-spacing: .2em; }
+    .scope { display: block; width: 340px; height: 14px; margin: 10px auto 0; opacity: .75;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='14'%3E%3Cpath d='M0 7c7.5-8 7.5-8 15 0s7.5 8 15 0 7.5-8 15 0 7.5 8 15 0' fill='none' stroke='%238f7bff' stroke-width='1.5'/%3E%3C/svg%3E") repeat-x 0 0 / 60px 14px;
+      -webkit-mask: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent);
+              mask: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent);
+      animation: scope 2.6s linear infinite; }
+    @keyframes scope { to { background-position: -60px 0; } }
+    .tools { top: 14px; gap: 8px; }
+    .iconbtn { width: 42px; height: 42px; }
+    .iconbtn svg { width: 19px; height: 19px; }
+    .iconbtn:hover { color: var(--ink); border-color: rgba(143, 123, 255, .5); }
+
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 370px; column-gap: 30px; align-items: start;
+              grid-template-areas: "screen kind" "screen modes" "screen dock" "screen stats" "screen ."; grid-template-rows: auto auto auto auto 1fr; }
+    #kind { grid-area: kind; } #modes { grid-area: modes; } #screen { grid-area: screen; } #dock { grid-area: dock; } #stats { grid-area: stats; }
+    .modes { margin: 10px 0 14px; }
+    .modes button { padding: 10px 4px; font-size: 15px; }
+    .modes button:hover, .seg button:hover { color: var(--ink); }
+
+    .screen { padding: 14px 16px 12px; border-radius: 22px; }
+    .cap { font-size: 11.5px; padding: 2px 10px 12px; }
+    .board { --gs: 60px; }
+    .board.len5 { --gs: 54px; }
+    .row { gap: 14px; padding: 6px 10px; border-radius: 16px; }
+    .row + .row { margin-top: 4px; }
+    .row .gl, .board.len5 .row .gl { gap: 12px; }
+    .row .n { width: 22px; font-size: 13px; }
+    .fb { gap: 7px; }
+    .fb span { min-width: 52px; height: 34px; font-size: 17px; border-radius: 10px; gap: 6px; }
+    .fb svg { width: 13px; height: 13px; }
+    .row.cur .gl button:hover .g:not(.empty) { box-shadow: 0 0 0 1px #ff8f8f, 0 0 12px -2px #ff8f8f; }
+
+    .dock, .dock.over { position: static; margin: 0; padding: 18px; border-radius: 18px; background: var(--panel);
+                        border: 1px solid var(--line); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+    .legend { font-size: 12.5px; margin-bottom: 14px; }
+    .palette { grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
+    .palette.c8 { grid-template-columns: repeat(4, 1fr); }
+    .palette button { --gs: 62px; }
+    .palette.c8 button { --gs: 58px; }
+    .palette button:hover .g { transform: translateY(-2px) scale(1.06); box-shadow: 0 0 0 1px var(--c), 0 0 22px 0 color-mix(in srgb, var(--c) 60%, transparent); }
+    .palette .key { display: grid; place-items: center; position: absolute; right: -2px; bottom: -2px; width: 19px; height: 19px;
+                    border-radius: 6px; background: #14173a; border: 1px solid var(--line); font: 600 11px/1 var(--mono); color: var(--dim); }
+    .actions { margin-top: 18px; }
+    .btn { padding: 13px; }
+    .btn:hover:not(:disabled) { filter: brightness(1.15); }
+    .btn.primary:hover:not(:disabled) { box-shadow: 0 0 28px -4px #a24dff; }
+    .btn kbd { display: inline-block; margin-left: 8px; padding: 1px 5px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, .3);
+               font: 600 10.5px/1.4 var(--mono); opacity: .8; vertical-align: 1px; }
+    .end { padding: 6px 0 2px; }
+    .end h2 { font-size: 22px; }
+    .end .gl { --gs: 50px; gap: 10px; }
+    .stats { margin-top: 14px; }
+    .tile { padding: 12px 6px; }
+    .tile .v { font-size: 21px; }
+    .giveup:hover { color: var(--ink); }
+    footer { height: 40px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="nebula a" aria-hidden="true"></div>
+<div class="nebula b" aria-hidden="true"></div>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div class="galaxy" aria-hidden="true"><i></i><i></i></div>
+<div class="planet" aria-hidden="true"><i class="ring back"></i><i class="body"></i><i class="ring front"></i></div>
+<main>
+  <header>
+    <div class="tools l"><button class="iconbtn" id="help" type="button" aria-label="Anleitung" title="Anleitung">?</button></div>
+    <h1>XENOGLYPH</h1>
+    <div class="sub" id="sub"></div>
+    <div class="scope" aria-hidden="true"></div>
+    <div class="tools r">
+      <button class="iconbtn" id="music" type="button" aria-label="Musik" title="Musik an/aus" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/><path class="off" d="m3 3 18 18"/></svg>
+      </button>
+      <button class="iconbtn" id="sound" type="button" aria-label="Effekte" title="Effekte an/aus" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg>
+      </button>
+    </div>
+  </header>
+  <div class="layout">
+    <div class="seg" id="kind"></div>
+    <div class="modes" id="modes"></div>
+    <section class="screen" id="screen">
+      <div class="cap" id="cap"></div>
+      <ul class="board" id="board" aria-label="Versuche"></ul>
+    </section>
+    <div class="dock" id="dock"></div>
+    <div class="stats" id="stats"></div>
+  </div>
+  <footer></footer>
+</main>
+
+<dialog id="rules" aria-labelledby="rules-h">
+  <h2 id="rules-h">Signal empfangen</h2>
+  <p>Eine fremde Sonde funkt eine Folge aus Glyphen. Du hast wenige Versuche, sie zu entschlüsseln.</p>
+  <ol>
+    <li>Glyphen antippen, bis die Zeile voll ist, dann <b>Senden</b>. Eine gesetzte Glyphe antippen nimmt sie wieder heraus.</li>
+    <li>Die Sonde antwortet mit zwei Zahlen: <span id="rules-hit"></span> so viele Glyphen stehen an der richtigen Stelle,
+      <span id="rules-near"></span> so viele weitere kommen im Signal vor, stehen aber woanders. Welche es sind, verrät sie nicht.</li>
+    <li><b>Leicht:</b> jede Glyphe höchstens einmal. <b>Normal</b> und <b>Schwer:</b> Glyphen auch doppelt.</li>
+  </ol>
+  <p><b>Tagessignal:</b> je Stufe ein Signal am Tag, für alle gleich. Danach „Teilen“, dann lässt sich vergleichen.
+    <b>Freies Spiel:</b> so oft du willst. Oben rechts schaltest du Musik und Effekte.</p>
+  <p class="kbd">Tastatur: 1–8 setzt, ⌫ nimmt zurück, Enter sendet, M schaltet die Musik.</p>
+  <form method="dialog"><button class="btn primary" type="submit">Los</button></form>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+
+// --- Regeln (wie Minihirn, Test 15.12.2026) ------------------------------------
+// Glyphen mit fester Farbe UND eigener Form, damit sie auch ohne Farbsehen unterscheidbar bleiben.
+const GLYPHS = [
+  ["Ring", "#3de6ff", '<circle cx="12" cy="12" r="8"/><circle class="f" cx="12" cy="12" r="2.4"/>'],
+  ["Gabel", "#ff4fd8", '<path d="M12 21v-7M6 3.5V8a6 6 0 0 0 12 0V3.5"/>'],
+  ["Pyramide", "#ffe14d", '<path d="M12 3.5 21 19.5H3z"/><circle class="f" cx="12" cy="14.2" r="1.9"/>'],
+  ["Spirale", "#8dff5a", '<path d="M12 11.1A1.75 1.75 0 0 1 15.5 11.1 3.5 3.5 0 0 1 8.5 11.1 5.25 5.25 0 0 1 19 11.1 7 7 0 0 1 5 11.1"/>'],
+  ["Sichel", "#b48cff", '<path d="M16 4.5A8 8 0 1 0 16 19.5 7.5 7.5 0 0 1 16 4.5z"/><circle class="f" cx="19.2" cy="12" r="1.5"/>'],
+  ["Welle", "#ff6b5a", '<path d="M2.5 12c2-6 4.3-6 6.3 0s4.3 6 6.3 0 4.3-6 6.3 0"/>'],
+  ["Sanduhr", "#ff9f2e", '<path d="M6 3.5h12L6 20.5h12z"/><circle class="f" cx="12" cy="17.2" r="1.3"/>'],
+  ["Antenne", "#5b8cff", '<path d="M12 3v18M5.5 7.5 12 11l6.5-3.5M5.5 13.5 12 17l6.5-3.5"/>'],
+];
+const MODES = {
+  leicht: { label: "Leicht", sub: "4 aus 6 · einzeln", len: 4, colors: 6, dup: false, tries: 6 },
+  normal: { label: "Normal", sub: "4 aus 6 · doppelt", len: 4, colors: 6, dup: true, tries: 6 },
+  schwer: { label: "Schwer", sub: "5 aus 8 · doppelt", len: 5, colors: 8, dup: true, tries: 8 },
+};
+const KINDS = { tag: "Tagessignal", frei: "Freies Spiel" };
+const ICON_HIT = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>';
+const ICON_NEAR = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+
+function score(secret, guess) {
+  let exact = 0; const s = {}, g = {};
+  secret.forEach((c, i) => {
+    if (guess[i] === c) exact++;
+    else { s[c] = (s[c] || 0) + 1; g[guess[i]] = (g[guess[i]] || 0) + 1; }
+  });
+  let near = 0;
+  for (const c in g) near += Math.min(g[c], s[c] || 0);
+  return { exact, near };
+}
+
+// --- Zufall: frei aus crypto, Tagessignal aus Datum + Stufe -------------------
+// Achtung: Wer seededInt, makeSecret oder den Text "xenoglyph|Datum|Stufe" ändert, ändert die Tagessignale.
+const cryptoInt = n => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+function seededInt(text) {
+  let hs = 2166136261;                      // FNV-1a 32 bit
+  for (let i = 0; i < text.length; i++) { hs ^= text.charCodeAt(i); hs = Math.imul(hs, 16777619); }
+  let a = hs >>> 0;                         // mulberry32
+  const next = () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return n => Math.floor(next() * n);
+}
+function makeSecret(m, rand) {
+  const pool = [...Array(m.colors).keys()], out = [];
+  while (out.length < m.len) out.push(m.dup ? rand(m.colors) : pool.splice(rand(pool.length), 1)[0]);
+  return out;
+}
+
+// --- Datum in Berlin: gleicher Tag für alle ------------------------------------
+function berlin() {
+  const p = {};
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).forEach(x => { p[x.type] = x.value; });
+  return { date: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute };
+}
+const dayBefore = iso => { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10); };
+const dmy = iso => { const [y, m, d] = iso.split("-"); return `${d}.${m}.${y}`; };
+const weekday = iso => { const [y, m, d] = iso.split("-").map(Number); return ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]; };
+
+// --- Speicher -------------------------------------------------------------------
+const NS = "xenoglyph.";
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(NS + k)); return v ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(NS + k, JSON.stringify(v)); } catch { /* privat: dann eben ohne */ } };
+function dropOldDays(today) {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(NS + "tag.") && !k.startsWith(`${NS}tag.${today}.`)) localStorage.removeItem(k);
+    }
+  } catch { /* egal */ }
+}
+
+let today = berlin().date;
+let ui = load("ui", { kind: "tag", mode: "normal" });
+if (!KINDS[ui.kind]) ui.kind = "tag";
+if (!MODES[ui.mode]) ui.mode = "normal";
+let G = null, fresh = -1, justEnded = false;
+
+const gameKey = () => ui.kind === "tag" ? `tag.${today}.${ui.mode}` : `frei.${ui.mode}`;
+function newGame() {
+  const m = MODES[ui.mode];
+  const rand = ui.kind === "tag" ? seededInt(`xenoglyph|${today}|${ui.mode}`) : cryptoInt;
+  return { secret: makeSecret(m, rand), guesses: [], cur: Array(m.len).fill(null), over: null };
+}
+function loadGame() {
+  const m = MODES[ui.mode];
+  G = load(gameKey(), null);
+  const ok = G && Array.isArray(G.secret) && G.secret.length === m.len && Array.isArray(G.cur) && Array.isArray(G.guesses);
+  if (!ok) { G = newGame(); save(gameKey(), G); }
+}
+const persist = () => save(gameKey(), G);
+
+function count(won) {
+  const all = load("stats", {}), key = `${ui.kind}.${ui.mode}`, n = G.guesses.length;
+  const st = all[key] || { played: 0, won: 0, tries: 0, best: null, streak: 0, last: null };
+  st.played++;
+  if (won) { st.won++; st.tries += n; st.best = st.best ? Math.min(st.best, n) : n; }
+  if (ui.kind === "tag") {
+    st.streak = won ? (st.last === dayBefore(today) ? st.streak + 1 : 1) : 0;
+    if (won) st.last = today;
+  }
+  all[key] = st;
+  save("stats", all);
+}
+
+// --- Klang: Effekte und Hintergrundmusik, beides selbst erzeugt -------------------
+// Musik: Flächen-Akkorde (Am9 · Fmaj7 · Cmaj9 · Em7, je ~11 s) mit wanderndem Filter, Bass-Sinus und
+// Glocken aus A-Moll-Pentatonik in Echo und Hall. Läuft nur, solange die Seite sichtbar ist.
+const Snd = (() => {
+  const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+  const CHORDS = [[45, 52, 57, 60, 64, 71], [41, 48, 57, 60, 64, 69], [48, 55, 59, 64, 67, 74], [40, 47, 55, 59, 62, 67]];
+  const BELLS = [69, 72, 74, 76, 79, 81, 84, 86, 88];
+  let ctx = null, sfxBus, musicBus, padIn, sparkIn, delayIn, wetIn, timer = 0, nextChord = 0, nextBell = 0, ci = 0;
+  let musicOn = false, fxOn = true;
+
+  function impulse(sec, decay) {
+    const len = Math.round(ctx.sampleRate * sec), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+    }
+    return buf;
+  }
+  function init() {
+    if (ctx) { if (ctx.state === "suspended" && !document.hidden) ctx.resume(); return ctx; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3.5; comp.connect(ctx.destination);
+    sfxBus = ctx.createGain(); sfxBus.connect(comp);
+    musicBus = ctx.createGain(); musicBus.gain.value = 0; musicBus.connect(comp);
+    const rev = ctx.createConvolver(); rev.buffer = impulse(5, 2.4);
+    wetIn = ctx.createGain(); wetIn.gain.value = .7; wetIn.connect(rev); rev.connect(musicBus);
+    delayIn = ctx.createDelay(2); delayIn.delayTime.value = .48;
+    const fb = ctx.createGain(), dark = ctx.createBiquadFilter();
+    fb.gain.value = .42; dark.type = "lowpass"; dark.frequency.value = 2400;
+    delayIn.connect(dark); dark.connect(fb); fb.connect(delayIn); dark.connect(wetIn); dark.connect(musicBus);
+    padIn = ctx.createGain();
+    const lp = ctx.createBiquadFilter(), lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lp.type = "lowpass"; lp.frequency.value = 950; lp.Q.value = .8;
+    lfo.frequency.value = .045; depth.gain.value = 520; lfo.connect(depth); depth.connect(lp.frequency); lfo.start();
+    padIn.connect(lp); lp.connect(musicBus); lp.connect(wetIn);
+    sparkIn = ctx.createGain(); sparkIn.gain.value = .8; sparkIn.connect(musicBus); sparkIn.connect(delayIn); sparkIn.connect(wetIn);
+    return ctx;
+  }
+  function chord(t) {
+    const notes = CHORDS[ci++ % CHORDS.length], dur = 15;
+    const env = (g, peak) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 4.5);
+                               g.gain.setValueAtTime(peak, t + dur - 5); g.gain.linearRampToValueAtTime(0, t + dur); };
+    const bg = ctx.createGain(), bo = ctx.createOscillator();
+    env(bg, .16); bg.connect(musicBus);
+    bo.type = "sine"; bo.frequency.value = hz(notes[0] - 12); bo.connect(bg); bo.start(t); bo.stop(t + dur + .1);
+    notes.forEach((m, i) => {
+      const g = ctx.createGain(); env(g, i === 0 ? .05 : .034); g.connect(padIn);
+      for (const cents of [-7, 7]) {
+        const o = ctx.createOscillator();
+        o.type = i === 0 ? "triangle" : "sawtooth"; o.frequency.value = hz(m); o.detune.value = cents + Math.random() * 4 - 2;
+        o.connect(g); o.start(t); o.stop(t + dur + .1);
+      }
+    });
+  }
+  function bell(t, m, vol, bus) {
+    const f = hz(m), g = ctx.createGain(), o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g2 = ctx.createGain();
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + 3.2);
+    o1.type = "sine"; o1.frequency.value = f; o2.type = "sine"; o2.frequency.value = f * 2.76; g2.gain.value = .18;
+    o1.connect(g); o2.connect(g2); g2.connect(g);
+    let node = g;
+    if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = Math.random() * 1.6 - .8; g.connect(p); node = p; }
+    node.connect(bus);
+    o1.start(t); o2.start(t); o1.stop(t + 3.3); o2.stop(t + 3.3);
+  }
+  function pump() {
+    if (!ctx || ctx.state !== "running") return;
+    const ahead = ctx.currentTime + 1.2;
+    while (nextChord < ahead) { chord(nextChord); nextChord += 11; }
+    while (nextBell < ahead) {
+      const n = Math.random() < .22 ? 3 : 1, base = Math.floor(Math.random() * (BELLS.length - 2));
+      for (let i = 0; i < n; i++) bell(nextBell + i * .24, BELLS[Math.min(BELLS.length - 1, base + i * (Math.random() < .5 ? 1 : 2))], n > 1 ? .04 : .055, sparkIn);
+      nextBell += 1.1 + Math.random() * 3.4;
+    }
+  }
+  function ramp(target, sec) {
+    const t = ctx.currentTime;
+    musicBus.gain.cancelScheduledValues(t); musicBus.gain.setValueAtTime(musicBus.gain.value, t); musicBus.gain.linearRampToValueAtTime(target, t + sec);
+  }
+  function music(on) {
+    musicOn = on;
+    if (on) {
+      if (!init()) return;
+      try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* nur iOS */ }
+      ramp(.55, 3);
+      if (!timer) { nextChord = Math.max(nextChord, ctx.currentTime + .05); nextBell = Math.max(nextBell, ctx.currentTime + 2.5); pump(); timer = setInterval(pump, 300); }
+    } else if (ctx) {
+      ramp(0, 1.2); clearInterval(timer); timer = 0;
+    }
+  }
+  function tone(f, at, dur, type = "sine", vol = .05, to = null) {
+    if (!fxOn || !init()) return;
+    try {
+      const t = ctx.currentTime + at, o = ctx.createOscillator(), gn = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t);
+      if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+      gn.gain.setValueAtTime(.0001, t); gn.gain.exponentialRampToValueAtTime(vol, t + .012); gn.gain.exponentialRampToValueAtTime(.0001, t + dur);
+      o.connect(gn).connect(sfxBus); o.start(t); o.stop(t + dur + .03);
+    } catch { /* ohne Ton */ }
+  }
+  function whoosh() {
+    if (!fxOn || !init()) return;
+    const len = Math.round(ctx.sampleRate * 1.7), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime;
+    src.buffer = buf; bp.type = "bandpass"; bp.Q.value = 1.3;
+    bp.frequency.setValueAtTime(180, t); bp.frequency.exponentialRampToValueAtTime(3400, t + 1.2);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .55); g.gain.exponentialRampToValueAtTime(.0001, t + 1.7);
+    src.connect(bp); bp.connect(g); g.connect(sfxBus); src.start(t); src.stop(t + 1.7);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!ctx) return;
+    if (document.hidden) ctx.suspend(); else if (musicOn) ctx.resume();
+  });
+  return {
+    music, get musicOn() { return musicOn; },
+    set fx(v) { fxOn = v; }, get fx() { return fxOn; },
+    place: c => tone(hz(BELLS[c]), 0, .14, "triangle", .06),
+    clear: () => tone(196, 0, .08, "sine", .04),
+    send: () => tone(240, 0, .26, "sawtooth", .025, 960),
+    won: () => { whoosh(); [69, 72, 76, 79, 81, 84].forEach((m, i) => tone(hz(m), .25 + i * .085, .5, "triangle", .055)); },
+    lost: () => { tone(330, 0, .8, "sine", .06, 60); tone(347, .02, .8, "sawtooth", .015, 55); },
+  };
+})();
+const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch { /* egal */ } };
+
+// --- Bausteine ------------------------------------------------------------------
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "html") el.innerHTML = v;          // nur feste Konstanten aus dieser Datei
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
+  return el;
+}
+function glyph(c, cls = "") {
+  if (c == null) return h("span", { class: `g empty ${cls}` });
+  const [name, color, svg] = GLYPHS[c];
+  return h("span", { class: `g ${cls}`, style: `--c:${color}`, title: name, html: `<svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg>` });
+}
+const chip = (cls, icon, n) => h("span", { class: cls, html: icon }, String(n));
+const legendChip = (cls, icon, text) => h("span", { class: `chip ${cls}`, html: icon }, text);
+function feedback(r) {
+  return h("span", { class: "fb", role: "img", "aria-label": `${r.exact} an richtiger Stelle, ${r.near} im Signal, aber woanders` },
+    chip(r.exact ? "hit" : "zero", ICON_HIT, r.exact), chip(r.near ? "near" : "zero", ICON_NEAR, r.near));
+}
+const $ = id => document.getElementById(id);
+let toastTimer = 0;
+function toast(text) {
+  const t = $("toast"); t.textContent = text; t.classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 1800);
+}
+
+// --- Züge -----------------------------------------------------------------------
+function place(c) {
+  if (G.over) return;
+  const i = G.cur.indexOf(null);
+  if (i < 0) return;
+  G.cur[i] = c; persist(); Snd.place(c); buzz(8); render();
+}
+function clearAt(i) {
+  if (G.over || G.cur[i] == null) return;
+  G.cur[i] = null; persist(); Snd.clear(); render();
+}
+function undo() {
+  const i = G.cur.reduce((last, c, j) => c != null ? j : last, -1);
+  if (i >= 0) clearAt(i);
+}
+function finish(won) {
+  G.over = won ? "won" : "lost";
+  justEnded = true;
+  count(won);
+  if (won) { Snd.won(); Sky.warp(1700); buzz([20, 40, 20, 40, 60]); }
+  else { Snd.lost(); buzz(120); }
+}
+function submit() {
+  const m = MODES[ui.mode];
+  if (G.over || G.cur.includes(null)) return;
+  const r = score(G.secret, G.cur);
+  G.guesses.push({ code: [...G.cur], ...r });
+  G.cur = Array(m.len).fill(null);
+  fresh = G.guesses.length - 1;
+  if (r.exact === m.len) finish(true);
+  else if (G.guesses.length >= m.tries) finish(false);
+  else { Snd.send(); buzz(15); }
+  persist(); render();
+}
+function giveUp() {
+  if (G.over || ui.kind !== "frei" || !G.guesses.length) return;
+  if (!window.confirm("Signal aufgeben? Es zählt als nicht entschlüsselt.")) return;
+  G.over = "lost"; G.gaveUp = true; justEnded = true; count(false); Snd.lost(); persist(); render();
+}
+function freshGame() { G = newGame(); persist(); render(); }
+function switchTo(kind, mode) {
+  ui = { kind: kind || ui.kind, mode: mode || ui.mode };
+  save("ui", ui); fresh = -1; loadGame(); render();
+}
+
+function shareText() {
+  const m = MODES[ui.mode], n = G.guesses.length;
+  const lines = G.guesses.map(g => "●".repeat(g.exact) + "○".repeat(g.near) + "·".repeat(m.len - g.exact - g.near));
+  const head = `XENOGLYPH · Tagessignal ${dmy(today)} · ${m.label}`;
+  const res = G.over === "won" ? `Entschlüsselt in ${n}/${m.tries}` : `Signal verloren (${n}/${m.tries})`;
+  return [head, res, "", ...lines, "", location.origin + location.pathname].join("\n");
+}
+async function share() {
+  const text = shareText();
+  // Teilen-Menü nur auf Touch-Geräten; am Desktop direkt in die Zwischenablage
+  try {
+    if (navigator.share && matchMedia("(hover: none)").matches) { await navigator.share({ text }); return; }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(text); toast("Ergebnis kopiert"); }
+  catch { window.prompt("Zum Kopieren:", text); }
+}
+function untilNext() {
+  const left = 1440 - berlin().min, hh = Math.floor(left / 60), mm = left % 60;
+  return hh ? `${hh} h ${mm} min` : `${mm} min`;
+}
+
+// --- Darstellung ----------------------------------------------------------------
+function render() {
+  const m = MODES[ui.mode];
+  $("sub").textContent = ui.kind === "tag" ? `Tagessignal · ${weekday(today)} ${dmy(today).slice(0, 6)}` : "Freies Spiel";
+
+  $("kind").replaceChildren(...Object.entries(KINDS).map(([k, label]) =>
+    h("button", { type: "button", "aria-pressed": String(k === ui.kind), onclick: () => switchTo(k) }, label)));
+  $("modes").replaceChildren(...Object.entries(MODES).map(([k, mm]) =>
+    h("button", { type: "button", "aria-pressed": String(k === ui.mode), onclick: () => switchTo(null, k) }, mm.label, h("small", null, mm.sub))));
+
+  const n = G.guesses.length;
+  const cap = $("cap");
+  cap.className = `cap${G.over ? ` ${G.over}` : ""}`;
+  cap.replaceChildren(h("span", { class: "dot" }),
+    G.over === "won" ? "Kontakt" : G.over === "lost" ? "Kein Signal" : "Empfang läuft",
+    h("span", { class: "cnt" }, G.over ? `${n}/${m.tries}` : `Versuch ${n + 1}/${m.tries}`));
+
+  // Schirm: gesendete Zeilen, die aktuelle Zeile, der Rest gedimmt (nach Spielende weg)
+  const board = $("board");
+  board.className = `board len${m.len}`;
+  const rows = [];
+  for (let i = 0; i < m.tries; i++) {
+    const g = G.guesses[i];
+    if (g) {
+      const won = G.over === "won" && i === n - 1;
+      rows.push(h("li", { class: `row${i === fresh ? " fresh" : ""}${won ? " won" : ""}` },
+        h("span", { class: "n" }, i + 1), h("span", { class: "gl" }, g.code.map(c => glyph(c))), feedback(g)));
+    } else if (!G.over && i === n) {
+      const next = G.cur.indexOf(null);
+      rows.push(h("li", { class: "row cur", "aria-label": `Versuch ${i + 1} von ${m.tries}` },
+        h("span", { class: "n" }, i + 1),
+        h("span", { class: "gl" }, G.cur.map((c, j) => h("button", {
+          type: "button", "aria-label": c == null ? `Stelle ${j + 1} leer` : `Stelle ${j + 1}: ${GLYPHS[c][0]}, antippen zum Leeren`,
+          onclick: () => clearAt(j) }, glyph(c, j === next ? "next" : ""))))));
+    } else if (!G.over) {
+      rows.push(h("li", { class: "row future", "aria-hidden": "true" },
+        h("span", { class: "n" }, i + 1), h("span", { class: "gl" }, Array.from({ length: m.len }, () => glyph(null)))));
+    }
+  }
+  board.replaceChildren(...rows);
+  const sent = fresh >= 0;
+  fresh = -1;
+  if (sent && G.over === "lost") {
+    const scr = $("screen"); scr.classList.remove("glitch"); void scr.offsetWidth; scr.classList.add("glitch");
+  }
+
+  // Konsole: Glyphen + Senden, oder das Ergebnis
+  let dock;
+  if (G.over) {
+    const won = G.over === "won";
+    const buttons = ui.kind === "tag"
+      ? [h("button", { type: "button", class: "btn primary", onclick: share }, "Ergebnis teilen"),
+         h("button", { type: "button", class: "btn", onclick: () => switchTo("frei") }, "Freies Spiel")]
+      : [h("button", { type: "button", class: "btn primary", onclick: freshGame }, "Neues Signal", h("kbd", null, "Enter"))];
+    dock = h("section", { class: `end ${won ? "won" : "lost"}`, "aria-live": "polite" },
+      h("h2", null, won ? "Kontakt hergestellt" : "Signal verloren"),
+      h("p", null, won ? `Entschlüsselt in ${n} von ${m.tries} Versuchen.` : G.gaveUp ? "Aufgegeben. Die Sonde sendete:" : "Die Sonde sendete:"),
+      h("div", { class: "gl" }, G.secret.map(c => glyph(c))),
+      h("div", { class: "buttons" }, buttons),
+      ui.kind === "tag" ? h("div", { class: "next", id: "countdown" }, `Nächstes Tagessignal in ${untilNext()}`) : null);
+  } else {
+    dock = h("section", null,
+      h("div", { class: "legend" }, legendChip("hit", ICON_HIT, "n"), " richtige Stelle · ", legendChip("near", ICON_NEAR, "n"), " im Signal, falsche Stelle"),
+      h("div", { class: `palette c${m.colors}` },
+        [...Array(m.colors).keys()].map(c => h("button", { type: "button", "aria-label": GLYPHS[c][0], title: `${GLYPHS[c][0]} (${c + 1})`, onclick: () => place(c) },
+          glyph(c), h("span", { class: "key", "aria-hidden": "true" }, c + 1)))),
+      h("div", { class: "actions" },
+        h("button", { type: "button", class: "btn", disabled: G.cur.every(c => c == null), onclick: undo }, "Zurück"),
+        h("button", { type: "button", class: "btn primary", disabled: G.cur.includes(null), onclick: submit }, "Senden", h("kbd", null, "Enter"))),
+      ui.kind === "frei" && n ? h("button", { type: "button", class: "giveup", onclick: giveUp }, "Aufgeben") : null);
+  }
+  $("dock").className = G.over ? "dock over" : "dock";
+  $("dock").replaceChildren(dock);
+
+  const st = load("stats", {})[`${ui.kind}.${ui.mode}`];
+  if (st && st.played) {
+    const tiles = [[`${st.won}/${st.played}`, "entschlüsselt"], [st.won ? (st.tries / st.won).toFixed(1).replace(".", ",") : "–", "Ø Versuche"],
+      ui.kind === "tag" ? [String(st.last === today || st.last === dayBefore(today) ? st.streak : 0), "Tage in Serie"] : [st.best ? String(st.best) : "–", "Bestwert"]];
+    $("stats").replaceChildren(...tiles.map(([v, l]) => h("div", { class: "tile" }, h("div", { class: "v" }, v), h("div", { class: "l" }, l))));
+  } else $("stats").replaceChildren();
+
+  // Am Handy ist die Konsole unten angeheftet: nach dem Senden die nächste Zeile darüber holen,
+  // nach dem letzten Zug das Ergebnis in den Blick
+  const behavior = still ? "auto" : "smooth";
+  if (justEnded) {
+    justEnded = false;
+    requestAnimationFrame(() => $("dock").scrollIntoView({ block: "nearest", behavior }));
+  } else if (sent) {
+    const sticky = getComputedStyle($("dock")).position === "sticky";
+    document.documentElement.style.setProperty("--dockh", `${sticky ? $("dock").offsetHeight + 8 : 12}px`);
+    requestAnimationFrame(() => { const cur = board.querySelector(".row.cur"); if (cur) cur.scrollIntoView({ block: "nearest", behavior }); });
+  }
+}
+
+// --- Himmel: Sternenfeld, durch das man langsam fliegt; Warp beim Entschlüsseln --
+const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const Sky = (() => {
+  const cv = $("sky"), x = cv.getContext("2d");
+  const TINTS = ["255,255,255", "255,255,255", "214,226,255", "255,214,240", "200,255,236", "255,236,200"];
+  const CRUISE = .018;
+  let w = 0, hh = 0, dpr = 1, dust = null, stars = [], speed = CRUISE, target = CRUISE, last = 0, raf = 0;
+  function spawn(s, fresh) {
+    s.x = Math.random() * 2 - 1; s.y = Math.random() * 2 - 1;
+    s.z = fresh ? .05 + Math.random() * .95 : .55 + Math.random() * .45;
+    s.t = TINTS[Math.floor(Math.random() * TINTS.length)]; s.p = Math.random() * 6.3; s.r = .6 + Math.random() * 1.1;
+    s.f = fresh ? 1 : 0;   // neue Sterne blenden ein
+  }
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2); w = innerWidth; hh = innerHeight;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr);
+    dust = document.createElement("canvas"); dust.width = cv.width; dust.height = cv.height;
+    const d = dust.getContext("2d"); d.scale(dpr, dpr);
+    for (let i = 0, n = Math.round(w * hh / 1400); i < n; i++) {
+      d.fillStyle = `rgba(${TINTS[Math.floor(Math.random() * TINTS.length)]},${(Math.random() * .55 + .12).toFixed(2)})`;
+      d.beginPath(); d.arc(Math.random() * w, Math.random() * hh, Math.random() ** 3 * 1.1 + .25, 0, 7); d.fill();
+    }
+    stars = Array.from({ length: Math.round(Math.min(360, w * hh / 5000)) }, () => { const s = {}; spawn(s, true); return s; });
+    draw(0, 0);
+  }
+  function draw(ts, dt) {
+    x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.drawImage(dust, 0, 0);
+    x.setTransform(dpr, 0, 0, dpr, 0, 0); x.lineCap = "round";
+    const cx = w / 2, cy = hh / 2, f = Math.max(w, hh) * .55, warp = speed > .08;
+    for (const s of stars) {
+      s.z -= speed * dt; s.f = Math.min(1, s.f + dt * .7);
+      if (s.z <= .03) { spawn(s, false); continue; }
+      const sx = cx + s.x / s.z * f, sy = cy + s.y / s.z * f;
+      if (sx < -60 || sx > w + 60 || sy < -60 || sy > hh + 60) { spawn(s, false); continue; }
+      const k = 1 - s.z, a = Math.min(1, k * 1.3) * s.f * (.72 + .28 * Math.sin(ts / 700 + s.p));
+      if (warp) {
+        const tz = Math.min(1, s.z + speed * .07), tx = cx + s.x / tz * f, ty = cy + s.y / tz * f;
+        x.strokeStyle = `rgba(${s.t},${a.toFixed(3)})`; x.lineWidth = s.r * (k * 1.8 + .3);
+        x.beginPath(); x.moveTo(tx, ty); x.lineTo(sx, sy); x.stroke();
+      } else {
+        x.fillStyle = `rgba(${s.t},${a.toFixed(3)})`;
+        x.beginPath(); x.arc(sx, sy, s.r * (k * 1.5 + .25), 0, 7); x.fill();
+      }
+    }
+  }
+  function frame(ts) {
+    const dt = last ? Math.min(.05, (ts - last) / 1000) : 0; last = ts;
+    speed += (target - speed) * Math.min(1, dt * 3);
+    draw(ts, dt);
+    raf = requestAnimationFrame(frame);
+  }
+  function run() { if (still || raf || document.hidden) return; last = 0; raf = requestAnimationFrame(frame); }
+  function halt() { cancelAnimationFrame(raf); raf = 0; }
+  document.addEventListener("visibilitychange", () => document.hidden ? halt() : run());
+  addEventListener("resize", () => { clearTimeout(resize.t); resize.t = setTimeout(resize, 150); });
+  return { start() { resize(); run(); }, warp(ms) { if (still) return; target = 1.5; setTimeout(() => { target = CRUISE; }, ms); } };
+})();
+function shootingStar() {
+  if (!still && !document.hidden) {
+    const s = document.createElement("div");
+    s.className = "shoot";
+    s.style.left = `${35 + Math.random() * 60}%`; s.style.top = `${Math.random() * 50}%`;
+    document.body.append(s);
+    setTimeout(() => s.remove(), 1400);
+  }
+  setTimeout(shootingStar, 7000 + Math.random() * 16000);
+}
+
+// --- Start ----------------------------------------------------------------------
+function tick() {
+  const now = berlin().date;
+  if (now !== today) { today = now; dropOldDays(today); loadGame(); render(); return; }
+  const cd = $("countdown");
+  if (cd) cd.textContent = `Nächstes Tagessignal in ${untilNext()}`;
+}
+let musicWanted = load("music", false);
+function syncAudioButtons() {
+  $("music").setAttribute("aria-pressed", String(musicWanted));
+  $("sound").setAttribute("aria-pressed", String(Snd.fx));
+}
+function toggleMusic() {
+  musicWanted = !musicWanted; save("music", musicWanted); Snd.music(musicWanted); syncAudioButtons();
+  toast(musicWanted ? "Musik an" : "Musik aus");
+}
+
+Snd.fx = load("sound", true);
+$("rules-hit").replaceWith(legendChip("hit", ICON_HIT, "n"));
+$("rules-near").replaceWith(legendChip("near", ICON_NEAR, "n"));
+$("help").addEventListener("click", () => $("rules").showModal());
+$("rules").addEventListener("close", () => save("seen", true));
+$("music").addEventListener("click", toggleMusic);
+$("sound").addEventListener("click", () => { Snd.fx = !Snd.fx; save("sound", Snd.fx); syncAudioButtons(); if (Snd.fx) Snd.place(4); });
+// Browser spielen erst nach einer Geste Ton: war die Musik an, startet sie beim ersten Tippen oder Tastendruck
+if (musicWanted) {
+  const kick = e => { if (musicWanted && !Snd.musicOn && !(e.target && e.target.closest && e.target.closest("#music"))) Snd.music(true); };
+  addEventListener("pointerdown", kick, { once: true }); addEventListener("keydown", kick, { once: true });
+}
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || $("rules").open) return;
+  const m = MODES[ui.mode];
+  if (/^[1-8]$/.test(e.key) && +e.key <= m.colors) { place(+e.key - 1); e.preventDefault(); }
+  else if (e.key === "Backspace") { undo(); e.preventDefault(); }
+  else if (e.key === "m" || e.key === "M") { toggleMusic(); e.preventDefault(); }
+  else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+    if (G.over && ui.kind === "frei") freshGame(); else submit();
+    e.preventDefault();
+  }
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+
+dropOldDays(today);
+loadGame();
+syncAudioButtons();
+Sky.start();
+render();
+setInterval(tick, 30000);
+if (!still) setTimeout(shootingStar, 3500);
+if (!load("seen", false)) { try { $("rules").showModal(); } catch { /* alter Browser: Anleitung über ? */ } }
+</script>
+</body>
+</html>

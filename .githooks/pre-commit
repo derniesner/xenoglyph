@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Pre-commit: Zugangsdaten im Commit stoppen (22.09.2026). Der Scanner liegt in
+# ~/.hermes/scripts/secret-scan.py und liest die echten Werte aus den .env-Dateien.
+# Aktivieren (einmalig, pro Clone):  git config core.hooksPath .githooks
+SCAN="$HOME/.hermes/scripts/secret-scan.py"
+[ -f "$SCAN" ] || exit 0
+exec python3 "$SCAN"
