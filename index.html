@@ -242,8 +242,17 @@
   .logs .msg { margin-bottom: 8px; }
 
   /* --- Anleitung und Hinweis ---------------------------------------------- */
-  .privacy { font-size: 12px; line-height: 1.5; color: var(--dim); }
+  .privacy { font-size: 12.5px; line-height: 1.55; color: var(--dim); }
   .privacy a { color: #9fdcff; }
+  .privacy h3 { margin: 14px 0 4px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink); }
+  .foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 16px; margin: 22px 0 0;
+          font-size: 13px; color: var(--dim); }
+  .foot a, .foot button { color: var(--dim); background: none; border: 0; padding: 4px 2px; font: inherit; cursor: pointer; text-decoration: none; }
+  .foot a:hover, .foot button:hover { color: var(--ink); }
+  .foot .kofi { padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255, 211, 109, .45); color: #ffd36d; background: rgba(255, 211, 109, .07); }
+  .foot .kofi:hover { color: #fff; border-color: #ffd36d; box-shadow: 0 0 16px -4px #ffd36d; }
+  .end .tip { margin-top: 10px; font-size: 12.5px; color: var(--dim); }
+  .end .tip a { color: #ffd36d; text-decoration: none; }
   dialog { max-width: min(440px, calc(100vw - 28px)); border: 1px solid rgba(143, 123, 255, .45); border-radius: 18px;
            padding: 18px 18px 14px; background: rgba(11, 13, 34, .96); color: var(--ink); box-shadow: 0 0 50px -10px #8f7bff; }
   dialog::backdrop { background: rgba(2, 3, 10, .65); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
@@ -447,6 +456,10 @@
     <div class="dock" id="dock"></div>
     <div class="stats" id="stats"></div>
   </div>
+  <nav class="foot" aria-label="Über Xenoglyph">
+    <a class="kofi" href="https://ko-fi.com/derniesner" target="_blank" rel="noopener noreferrer">☕ Xenoglyph unterstützen</a>
+    <button type="button" id="legalbtn">Impressum &amp; Datenschutz</button>
+  </nav>
   <footer></footer>
 </main>
 
@@ -465,11 +478,22 @@
   <p>Nach jeder Runde zeigt die Sonde, wie viele Codes nach jedem Versuch noch möglich waren. Oben rechts schaltest du
     Musik und Effekte.</p>
   <p class="kbd">Tastatur: 1–8 setzt, ⌫ nimmt zurück, Enter sendet, M schaltet die Musik.</p>
-  <p class="privacy"><b>Datenschutz:</b> Xenoglyph setzt keine Cookies, misst nichts und lädt nichts nach. Spielstand,
-    Statistik und Logbuch bleiben nur in deinem Browser. Die Seite liegt bei GitHub Pages; GitHub speichert beim Abruf
-    technische Zugriffsdaten wie die IP-Adresse
-    (<a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer">Datenschutzerklärung von GitHub</a>).</p>
   <form method="dialog"><button class="btn primary" type="submit" autofocus>Los</button></form>
+</dialog>
+<dialog id="legal" aria-labelledby="legal-h">
+  <h2 id="legal-h">Impressum</h2>
+  <div class="privacy">
+    <p>Angaben gemäß § 5 DDG<br>
+      <!-- Anschrift fehlt noch (KK 16.12.: „erstmal keine“); nur von KK, nie raten -->
+      E-Mail: <a href="mailto:mail@derniesner.de">mail@derniesner.de</a></p>
+    <h3>Datenschutz</h3>
+    <p>Xenoglyph setzt keine Cookies, misst nichts und lädt nichts nach. Spielstand, Statistik und Logbuch bleiben nur in
+      deinem Browser. Die Seite liegt bei GitHub Pages; GitHub speichert beim Abruf technische Zugriffsdaten wie die
+      IP-Adresse (<a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer">Datenschutzerklärung von GitHub</a>).</p>
+    <p>Der Knopf „Xenoglyph unterstützen“ ist ein einfacher Link zu Ko-fi. Erst wenn du ihn anklickst, verbindet sich dein
+      Browser mit Ko-fi; dort gilt die <a href="https://more.ko-fi.com/privacy" target="_blank" rel="noopener noreferrer">Datenschutzerklärung von Ko-fi</a>.</p>
+  </div>
+  <form method="dialog"><button class="btn primary" type="submit">Schließen</button></form>
 </dialog>
 <dialog id="logbook" aria-labelledby="lb-h">
   <h2 id="lb-h">Logbuch</h2>
@@ -1101,7 +1125,9 @@ function render() {
       ui.kind === "tag" ? msgBlock() : null,
       anaBlock(G.ana),
       h("div", { class: "buttons" }, buttons),
-      ui.kind === "tag" ? h("div", { class: "next", id: "countdown" }, `Nächstes Tagessignal in ${untilNext()}`) : null);
+      ui.kind === "tag" ? h("div", { class: "next", id: "countdown" }, `Nächstes Tagessignal in ${untilNext()}`) : null,
+      won ? h("div", { class: "tip" }, "Gefällt dir Xenoglyph? ",
+        h("a", { href: "https://ko-fi.com/derniesner", target: "_blank", rel: "noopener noreferrer" }, "☕ Unterstütz mich auf Ko-fi")) : null);
   } else {
     const legend = blitz && !G.blitz.end
       ? h("div", { class: "legend" }, "Die Uhr startet mit der ersten Glyphe: 3 Minuten, so viele Codes wie möglich.")
@@ -1397,6 +1423,7 @@ $("rules-hit").replaceWith(legendChip("hit", ICON_HIT, "n"));
 $("rules-near").replaceWith(legendChip("near", ICON_NEAR, "n"));
 $("help").addEventListener("click", () => $("rules").showModal());
 $("lbbtn").addEventListener("click", openLog);
+$("legalbtn").addEventListener("click", () => $("legal").showModal());
 $("rules").addEventListener("close", () => save("seen", true));
 $("music").addEventListener("click", toggleMusic);
 $("sound").addEventListener("click", () => { Snd.fx = !Snd.fx; save("sound", Snd.fx); syncAudioButtons(); if (Snd.fx) Snd.place(4); });
@@ -1406,7 +1433,7 @@ if (musicWanted) {
   addEventListener("pointerdown", kick, { once: true }); addEventListener("keydown", kick, { once: true });
 }
 document.addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $("rules").open || $("logbook").open) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || $("rules").open || $("logbook").open || $("legal").open) return;
   const m = MODES[ui.mode];
   if (/^[1-8]$/.test(e.key) && +e.key <= m.colors) { place(+e.key - 1); e.preventDefault(); }
   else if (e.key === "Backspace") { undo(); e.preventDefault(); }
