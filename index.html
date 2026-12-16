@@ -851,7 +851,7 @@ const Snd = (() => {
     return ctx;
   }
   function chord(t) {
-    const notes = CHORDS[ci++ % CHORDS.length], dur = 15, att = quick ? 1 : 4.5;
+    const notes = CHORDS[ci++ % CHORDS.length], dur = 15, att = quick ? 2.5 : 4.5;
     quick = false;
     const env = (g, peak) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + att);
                                g.gain.setValueAtTime(peak, t + dur - 5); g.gain.linearRampToValueAtTime(0, t + dur); };
@@ -982,8 +982,8 @@ const Snd = (() => {
     if (on) {
       if (!init()) return;
       try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* nur iOS */ }
-      ramp(.55, 1);
-      if (!timer) { nextChord = Math.max(nextChord, ctx.currentTime + .05); nextBell = Math.max(nextBell, ctx.currentTime + .4); quick = true; pump(); timer = setInterval(pump, 300); }
+      ramp(.55, 2);
+      if (!timer) { nextChord = Math.max(nextChord, ctx.currentTime + .05); nextBell = Math.max(nextBell, ctx.currentTime + 1.2); quick = true; pump(); timer = setInterval(pump, 300); }
     } else if (ctx) {
       ramp(0, 1.2); clearInterval(timer); timer = 0;
     }
