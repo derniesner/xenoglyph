@@ -988,6 +988,13 @@ const Snd = (() => {
       ramp(0, 1.2); clearInterval(timer); timer = 0;
     }
   }
+  // Aus einer Geste heraus aufwecken: iOS gibt Ton erst beim Loslassen frei und hält ihn nach einem App-Wechsel an.
+  // Ein stiller Puffer schaltet ältere iOS-Versionen frei.
+  function wake() {
+    if (!ctx || !musicOn || ctx.state === "running" || document.hidden) return;
+    try { const src = ctx.createBufferSource(); src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate); src.connect(ctx.destination); src.start(0); } catch { /* egal */ }
+    ctx.resume();
+  }
   function tone(f, at, dur, type = "sine", vol = .05, to = null) {
     if (!fxOn || !init()) return;
     try {
@@ -1013,7 +1020,7 @@ const Snd = (() => {
     if (document.hidden) ctx.suspend(); else if (musicOn) ctx.resume();
   });
   return {
-    music, tension, style, get musicOn() { return musicOn; }, get running() { return !!ctx && ctx.state === "running"; },
+    music, tension, style, wake, get musicOn() { return musicOn; }, get running() { return !!ctx && ctx.state === "running"; },
     set fx(v) { fxOn = v; }, get fx() { return fxOn; },
     place: c => tone(hz(BELLS[c]), 0, .14, "triangle", .06),
     clear: () => tone(196, 0, .08, "sine", .04),
@@ -1903,10 +1910,13 @@ $("sound").addEventListener("click", () => { Snd.fx = !Snd.fx; save("sound", Snd
 // War die Musik an, startet sie sofort, wo der Browser es erlaubt (Autoplay für die Seite freigegeben). Sonst sperrt
 // er Ton bis zur ersten Geste: dann beim ersten Tippen oder Tastendruck, und ein Hinweis sagt das, damit die stumme
 // Seite nicht wie ein Fehler wirkt (KK 16.12.).
+// Safari am iPhone zählt erst das Loslassen als Geste, darum mehrere Ereignisse, und bei jedem Tippen erneut, bis
+// der Ton läuft (auch nach einem App-Wechsel, der ihn anhält).
+for (const t of ["pointerdown", "pointerup", "touchend", "click", "keydown"]) {
+  addEventListener(t, e => { if (musicWanted && !(e.target && e.target.closest && e.target.closest("#music"))) Snd.wake(); }, { capture: true, passive: true });
+}
 if (musicWanted) {
   Snd.music(true);
-  const kick = e => { if (musicWanted && !Snd.running && !(e.target && e.target.closest && e.target.closest("#music"))) Snd.music(true); };
-  addEventListener("pointerdown", kick, { once: true }); addEventListener("keydown", kick, { once: true });
   setTimeout(() => { if (musicWanted && !Snd.running && !document.querySelector("dialog[open]")) toast("♪ Musik startet beim ersten Tippen"); }, 900);
 }
 if (location.hash === "#impressum") { history.replaceState(null, "", location.pathname + location.search); $("legal").showModal(); }   // Link aus dem Studio
