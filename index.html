@@ -1879,7 +1879,7 @@ function tick() {
   const cd = $("countdown");
   if (cd) cd.textContent = `Nächstes Tagessignal in ${untilNext()}`;
 }
-let musicWanted = load("music", false);
+let musicWanted = load("music", true);   // Musik ist an, bis man sie ausschaltet (KK 16.12.)
 function syncAudioButtons() {
   $("music").setAttribute("aria-pressed", String(musicWanted));
   $("sound").setAttribute("aria-pressed", String(Snd.fx));
