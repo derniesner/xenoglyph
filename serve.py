@@ -16,9 +16,10 @@ HEADERS = {
     "Cache-Control": "no-cache",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    # Alles steht inline in der Seite; nachladen darf sie nichts.
+    # Alles steht inline in der Seite; verbinden darf sie sich nur mit dem eigenen Dienst (Koop, Rangliste).
     "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-                               "img-src data:; base-uri 'none'; frame-ancestors 'none'",
+                               "img-src data:; connect-src https://xenoglyph.derniesner.workers.dev wss://xenoglyph.derniesner.workers.dev; "
+                               "base-uri 'none'; frame-ancestors 'none'",
 }
 
 

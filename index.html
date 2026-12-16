@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#03040b">
 <meta name="color-scheme" content="dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src https://xenoglyph.derniesner.workers.dev wss://xenoglyph.derniesner.workers.dev; base-uri 'none'; form-action 'none'">
 <meta name="description" content="Xenoglyph: Knacke den Code einer fremden Sonde. Jeden Tag ein neues Signal, für alle gleich.">
 <title>Xenoglyph</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2306071a'/%3E%3Cpath d='M12 11.1A1.75 1.75 0 0 1 15.5 11.1 3.5 3.5 0 0 1 8.5 11.1 5.25 5.25 0 0 1 19 11.1 7 7 0 0 1 5 11.1' fill='none' stroke='%238dff5a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -22,6 +22,8 @@
   Look: Röhrenschirm, dessen Rauschen mit dem Fortschritt nachlässt, Telemetrie (Radar, Ziel-Distanz, Oszilloskop),
   Parallaxe des Hintergrunds am Desktop (der Schirm selbst steht still), Lichtstrahl beim Senden, Sonde und
   Hyperraum-Ringe beim Sieg, VHS-Störung beim Verlust (KK 16.12.).
+  Koop-Räume und Freundes-Ranglisten laufen über den eigenen Dienst in worker/ (Cloudflare Worker, KK 16.12.); die Seite
+  verbindet sich nur, wenn man einen Raum öffnet oder einer Gruppe beitritt. Die CSP erlaubt genau diese eine Adresse.
 -->
 <style>
   :root {
@@ -83,7 +85,7 @@
 
   /* --- Kopf --------------------------------------------------------------- */
   main { max-width: 440px; margin: 0 auto; padding: calc(10px + env(safe-area-inset-top)) 14px 0; }
-  header { position: relative; text-align: center; padding: 4px 78px 12px; }
+  header { position: relative; text-align: center; padding: 46px 0 12px; }
   h1 { margin: 0; font: 700 22px/1.2 var(--mono); letter-spacing: .3em; padding-left: .3em; white-space: nowrap;
        background: linear-gradient(90deg, #6de8ff, #b48cff, #ff7ad9, #6de8ff) 0 0 / 300% 100%;
        -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -91,7 +93,7 @@
   @keyframes shimmer { to { background-position: 300% 0; } }
   .sub { margin-top: 5px; font: 11.5px/1.3 var(--mono); color: var(--dim); letter-spacing: .12em; text-transform: uppercase; }
   .scope { display: none; }
-  .tools { position: absolute; top: 2px; display: flex; gap: 6px; }
+  .tools { position: absolute; top: 0; display: flex; gap: 6px; }
   .tools.l { left: 0; } .tools.r { right: 0; }
   .iconbtn { width: 34px; height: 34px; border-radius: 50%; padding: 0; border: 1px solid var(--line);
              background: var(--panel); color: var(--dim); display: grid; place-items: center; transition: color .2s, border-color .2s, box-shadow .2s; }
@@ -269,13 +271,45 @@
            padding: 9px 14px; border-radius: 10px; background: #1a1d40; border: 1px solid rgba(143, 123, 255, .5);
            font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.on { opacity: 1; }
+  /* --- Koop und Rangliste ------------------------------------------------- */
+  .iconbtn.live { color: var(--hit); border-color: rgba(109, 255, 176, .6); box-shadow: 0 0 14px -4px var(--hit); }
+  .seg button:disabled, .modes button:disabled { cursor: default; opacity: .6; }
+  .netbar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 12px; padding: 7px 12px;
+            border-radius: 12px; border: 1px solid rgba(109, 255, 176, .35); background: rgba(6, 30, 20, .55);
+            font: 600 11px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #8dffc4; }
+  .netbar[hidden] { display: none; }
+  .netbar .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--hit); box-shadow: 0 0 8px var(--hit); }
+  .netbar.off { border-color: rgba(255, 120, 120, .4); color: #ffb0b0; background: rgba(40, 10, 14, .55); }
+  .netbar.off .dot { background: #ff6b6b; box-shadow: 0 0 8px #ff6b6b; }
+  .netbar button { border: 1px solid currentColor; border-radius: 8px; background: none; color: inherit; font: inherit; padding: 3px 8px; cursor: pointer; }
+  .watchnote { text-align: center; padding: 22px 8px; color: var(--dim); font-size: 14px; line-height: 1.5; }
+  .field { display: grid; gap: 4px; margin: 0 0 10px; font-size: 12.5px; color: var(--dim); }
+  .field input { font: 600 15px var(--mono); padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+                 background: rgba(8, 10, 28, .85); color: var(--ink); }
+  .choice { display: grid; gap: 6px; margin: 0 0 12px; }
+  .choice label { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line);
+                  cursor: pointer; font-size: 14px; }
+  .choice label:has(input:checked) { border-color: rgba(143, 123, 255, .65); background: rgba(143, 123, 255, .12); }
+  .choice input { margin-top: 3px; accent-color: #8f7bff; }
+  .choice small { display: block; color: var(--dim); font-size: 12.5px; }
+  .linkbox { font: 600 13px var(--mono); padding: 10px 12px; border-radius: 10px; background: rgba(8, 10, 28, .85); border: 1px solid var(--line);
+             word-break: break-all; -webkit-user-select: all; user-select: all; margin: 0 0 8px; }
+  .muted { color: var(--dim); font-size: 12.5px; }
+  .rank { max-height: 50vh; overflow: auto; margin-bottom: 6px; }
+  .rank h3 { margin: 12px 0 4px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink); }
+  .rank h4 { margin: 8px 0 2px; font: 600 11px var(--mono); color: var(--dim); }
+  .rank table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .rank td { padding: 4px 6px; border-top: 1px solid var(--line); }
+  .rank td.v { text-align: right; font: 600 13px var(--mono); white-space: nowrap; }
+  .rank tr.me td { color: #8dffc4; }
+  .rank .none { color: var(--dim); font-size: 13px; margin: 2px 0; }
   .toast .gl { display: flex; gap: 6px; justify-content: center; margin-top: 7px; --gs: 30px; }
 
   /* --- Desktop: Schirm links, Konsole rechts ------------------------------ */
   @media (min-width: 900px) {
     .galaxy, .planet { display: block; }
     main { max-width: 1120px; padding: 30px 36px 0; }
-    header { padding: 6px 130px 26px; }
+    header { padding: 6px 156px 26px; }
     h1 { font-size: 54px; letter-spacing: .42em; padding-left: .42em; }
     .sub { font-size: 13px; margin-top: 8px; letter-spacing: .2em; }
     .scope { display: block; width: 340px; height: 14px; margin: 10px auto 0; opacity: .75;
@@ -416,11 +450,17 @@
       <button class="iconbtn" id="lbbtn" type="button" aria-label="Logbuch" title="Logbuch: Sternbild und Funksprüche">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4l-5.3 3 1.2-6-4.5-4.1 6-.7z"/></svg>
       </button>
+      <button class="iconbtn" id="crewbtn" type="button" aria-label="Rangliste" title="Rangliste deiner Gruppe">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20.5h7M10 17h4"/></svg>
+      </button>
     </div>
     <h1>XENOGLYPH</h1>
     <div class="sub" id="sub"></div>
     <div class="scope" aria-hidden="true"></div>
     <div class="tools r">
+      <button class="iconbtn" id="koopbtn" type="button" aria-label="Koop" title="Koop: zusammen rätseln oder zuschauen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.6-3.6 3-5.5 6-5.5s5.4 1.9 6 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.6 14.2c2.6-.2 4.7 1.4 5.4 4.8"/></svg>
+      </button>
       <button class="iconbtn" id="music" type="button" aria-label="Musik" title="Musik an/aus" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/><path class="off" d="m3 3 18 18"/></svg>
       </button>
@@ -429,6 +469,7 @@
       </button>
     </div>
   </header>
+  <div class="netbar" id="netbar" role="status" hidden></div>
   <div class="layout">
     <div class="seg" id="kind"></div>
     <div class="modes" id="modes"></div>
@@ -471,6 +512,8 @@
     <b>Frei:</b> so oft du willst. <b>Blitz:</b> drei Minuten, so viele Codes wie möglich.</p>
   <p>Nach jeder Runde zeigt die Sonde, wie viele Codes nach jedem Versuch noch möglich waren. Oben rechts schaltest du
     Musik und Effekte.</p>
+  <p><b>Koop</b> (Personen-Knopf): Raum öffnen, Link schicken, zusammen rätseln oder zuschauen lassen.
+    <b>Rangliste</b> (Pokal): mit einem Gruppencode die Ergebnisse deiner Freunde sehen.</p>
   <p class="kbd">Tastatur: 1–8 setzt, ⌫ nimmt zurück, Enter sendet, M schaltet die Musik.</p>
   <form method="dialog"><button class="btn primary" type="submit" autofocus>Los</button></form>
 </dialog>
@@ -484,10 +527,26 @@
     <p>Xenoglyph setzt keine Cookies, misst nichts und lädt nichts nach. Spielstand, Statistik und Logbuch bleiben nur in
       deinem Browser. Die Seite liegt bei GitHub Pages; GitHub speichert beim Abruf technische Zugriffsdaten wie die
       IP-Adresse (<a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer">Datenschutzerklärung von GitHub</a>).</p>
+    <p>Koop und Rangliste sind freiwillig. Erst wenn du einen Koop-Raum öffnest oder betrittst oder einer Ranglisten-Gruppe
+      beitrittst, verbindet sich dein Browser mit dem Xenoglyph-Dienst bei Cloudflare (xenoglyph.derniesner.workers.dev). Im
+      Koop-Raum reicht er nur die Spielzüge weiter und speichert nichts. Für die Rangliste speichert er unter dem Gruppencode
+      deinen Spitznamen, deine Tagessignal-Ergebnisse (gut ein Jahr lang) und deine Blitz-Bestwerte; „Meine Einträge löschen“
+      entfernt sie. Cloudflare verarbeitet dabei technische Zugriffsdaten wie die IP-Adresse
+      (<a href="https://www.cloudflare.com/de-de/privacypolicy/" target="_blank" rel="noopener noreferrer">Datenschutzerklärung von Cloudflare</a>).</p>
     <p>Der Knopf „Xenoglyph unterstützen“ ist ein einfacher Link zu Ko-fi. Erst wenn du ihn anklickst, verbindet sich dein
       Browser mit Ko-fi; dort gilt die <a href="https://more.ko-fi.com/privacy" target="_blank" rel="noopener noreferrer">Datenschutzerklärung von Ko-fi</a>.</p>
   </div>
   <form method="dialog"><button class="btn primary" type="submit">Schließen</button></form>
+</dialog>
+<dialog id="koop" aria-labelledby="koop-h">
+  <h2 id="koop-h">Koop</h2>
+  <div id="koop-body"></div>
+  <form method="dialog"><button class="btn" type="submit">Schließen</button></form>
+</dialog>
+<dialog id="crew" aria-labelledby="crew-h">
+  <h2 id="crew-h">Rangliste</h2>
+  <div id="crew-body"></div>
+  <form method="dialog"><button class="btn" type="submit">Schließen</button></form>
 </dialog>
 <dialog id="logbook" aria-labelledby="lb-h">
   <h2 id="lb-h">Logbuch</h2>
@@ -689,7 +748,7 @@ function loadGame() {
     && (ui.kind !== "blitz" || G.blitz);
   if (!ok) { G = newGame(); save(gameKey(), G); }
 }
-const persist = () => save(gameKey(), G);
+const persist = () => { if (!Net.guest) save(gameKey(), G); };   // als Koop-Gast ist G der Stand des Gastgebers
 
 function count(won) {
   const all = load("stats", {}), key = `${ui.kind}.${ui.mode}`, n = G.guesses.length;
@@ -986,17 +1045,295 @@ function toast(text, code = null, ms = 1800) {   // code: Glyphen, die unter dem
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), ms);
 }
 
+// --- Koop: Raum über den Xenoglyph-Dienst (worker/ in diesem Repo) ------------------
+// Der Gastgeber rechnet das Spiel und schickt nach jedem render() seinen Stand, den Code erst nach Rundenende. Gäste
+// zeigen den Stand nur und schicken ihre Züge; der Gastgeber führt sie aus wie eigene. Mitspielen darf ein Gast bei
+// Frei und Blitz, beim Tagessignal schaut er zu (das knackt jeder selbst). Gespeichert wird beim Dienst nichts.
+const NET = "xenoglyph.derniesner.workers.dev";
+const ROOM_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const Net = (() => {
+  let started = false;   // vor dem ersten render() beim Seitenstart nicht selbst zeichnen
+  let ws = null, role = null, code = null, watch = false, peers = { host: false, guests: 0 }, retry = 0, timer = 0, ev = null, synced = false;
+  const open = () => !!ws && ws.readyState === 1;
+  const link = () => `${location.origin}${location.pathname}#koop-${code}`;
+  const canGuest = () => role === "guest" && open() && peers.host && synced && !watch && ui.kind !== "tag";
+  function connect() {
+    clearTimeout(timer);
+    try { ws = new WebSocket(`wss://${NET}/room/${code}?role=${role}`); } catch { later(); return; }
+    const me = ws;
+    me.onopen = () => { retry = 0; bar(); if (role === "host") push(true); };
+    me.onmessage = e => { let d; try { d = JSON.parse(e.data); } catch { return; } onMsg(d); };
+    me.onclose = e => {
+      if (ws !== me) return;
+      ws = null; peers = { host: false, guests: 0 };
+      if (e.code === 4000 && role === "host") { stop(); toast("Der Raum ist jetzt in einem anderen Fenster offen"); return; }
+      bar(); if (role === "guest") render();
+      later();
+    };
+  }
+  function later() { if (role) timer = setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++)); }
+  function send(o) { if (open()) ws.send(JSON.stringify(o)); }
+  function onMsg(d) {
+    if (d.t === "peers") {
+      const more = (d.guests | 0) > peers.guests, hostBack = role === "guest" && d.host && !peers.host;
+      peers = { host: !!d.host, guests: d.guests | 0 };
+      if (role === "host" && more) { push(true); toast("Gast verbunden"); }
+      if (hostBack) synced = false;
+      bar(); if ($("koop").open) dialog();
+      if (role === "guest") render();
+    } else if (d.t === "act" && role === "host") apply(d.a);
+    else if (d.t === "state" && role === "guest") show(d);
+  }
+  function apply(a) {
+    if (watch || ui.kind === "tag" || !a) return;
+    const m = MODES[ui.mode];
+    if (a.k === "place" && Number.isInteger(a.c) && a.c >= 0 && a.c < m.colors) place(a.c);
+    else if (a.k === "clear" && Number.isInteger(a.i) && a.i >= 0 && a.i < m.len) clearAt(a.i);
+    else if (a.k === "submit") submit();
+    else if (a.k === "new" && G.over) freshGame();
+  }
+  function push(force = false) {
+    const e = ev; ev = null;
+    if (role !== "host" || !open() || (!peers.guests && !force)) return;
+    const g = { ...G, secret: G.over ? G.secret : null };
+    if (G.blitz) g.blitz = { ...G.blitz, end: null, left: G.blitz.end ? G.blitz.end - Date.now() : null };
+    ws.send(JSON.stringify({ t: "state", ui: { kind: ui.kind, mode: ui.mode }, G: g, watch, ev: e }));
+  }
+  function show(d) {
+    const u = d.ui || {}, m = MODES[u.mode];
+    if (!m || !KINDS[u.kind] || !d.G || !Array.isArray(d.G.guesses) || !Array.isArray(d.G.cur)) return;
+    ui = { kind: u.kind, mode: u.mode }; watch = !!d.watch; G = d.G; synced = true;
+    if (G.blitz) G.blitz.end = G.blitz.left == null ? null : Date.now() + G.blitz.left;
+    const e = d.ev || {};
+    if (e.k === "place") { Snd.place(e.c); FX.drawAt = e.i; }
+    else if (e.k === "clear") Snd.clear();
+    else if (e.k === "send") { Snd.send(); fresh = G.guesses.length - 1; }
+    else if (e.k === "solved") { Snd.solved(); Sky.warp(450); FX.rings(2); toast(`Geknackt! ${G.blitz.solved} im Kasten`); }
+    else if (e.k === "missed" && Array.isArray(e.code)) { Snd.lost(); toast("Nicht geknackt. Der Code war:", e.code, 2800); }
+    else if (e.k === "won" || e.k === "lost") { fresh = G.guesses.length - 1; justEnded = true; e.k === "won" ? (Snd.won(), Sky.warp(1700)) : Snd.lost(); }
+    else if (e.k === "time") { justEnded = true; if (G.blitz.solved) { Snd.won(); Sky.warp(1200); } else Snd.lost(); }
+    bar(); render();
+  }
+  function stop() {
+    clearTimeout(timer); role = null; code = null; peers = { host: false, guests: 0 }; synced = false;
+    const old = ws; ws = null; if (old) { try { old.close(1000); } catch { /* egal */ } }
+    try { sessionStorage.removeItem(NS + "room"); } catch { /* egal */ }
+    bar();
+  }
+  function host(asWatch) {
+    stop(); role = "host"; watch = asWatch;
+    code = Array.from(crypto.getRandomValues(new Uint8Array(5)), b => ROOM_CHARS[b % ROOM_CHARS.length]).join("");
+    try { sessionStorage.setItem(NS + "room", JSON.stringify({ code, watch })); } catch { /* dann ohne Wiederaufnahme */ }
+    connect(); bar(); dialog();
+  }
+  function join(c) {
+    if (role === "guest" && code === c) return;
+    stop(); role = "guest"; code = c; synced = false;
+    G = newGame(); fresh = -1;   // leerer Schirm, bis der Stand des Gastgebers da ist (wird nicht gespeichert)
+    connect(); bar(); if (started) render();
+  }
+  function leave() {
+    const wasGuest = role === "guest";
+    stop();
+    if (location.hash.startsWith("#koop-")) history.replaceState(null, "", location.pathname + location.search);
+    if (wasGuest) {   // zurück zum eigenen Spiel
+      ui = load("ui", { kind: "tag", mode: "normal" });
+      if (!KINDS[ui.kind]) ui.kind = "tag";
+      if (!MODES[ui.mode]) ui.mode = "normal";
+      fresh = -1; loadGame(); render();
+    }
+  }
+  function bar() {
+    const b = $("netbar"), btn = $("koopbtn");
+    btn.classList.toggle("live", !!role);
+    if (!role) { b.hidden = true; b.replaceChildren(); return; }
+    b.hidden = false;
+    const ok = open() && (role === "host" || peers.host);
+    b.className = `netbar${ok ? "" : " off"}`;
+    let text;
+    if (!open()) text = `Raum ${code} · verbinde …`;
+    else if (role === "host") text = `Raum ${code} · ${peers.guests ? `${peers.guests} ${peers.guests === 1 ? "Gast" : "Gäste"}` : "wartet auf Gäste"}${watch ? " · Gäste schauen zu" : ""}`;
+    else text = `Raum ${code} · ${!peers.host ? "Gastgeber nicht da" : watch || ui.kind === "tag" ? "du schaust zu" : "ihr rätselt zusammen"}`;
+    b.replaceChildren(h("span", { class: "dot" }), text,
+      role === "host" ? h("button", { type: "button", onclick: () => $("koop").showModal() }, "Raum")
+                      : h("button", { type: "button", onclick: leave }, "Verlassen"));
+  }
+  async function shareLink() {
+    const url = link(), text = `Komm in meinen Xenoglyph-Raum: ${url}`;
+    try { if (navigator.share && matchMedia("(hover: none)").matches) { await navigator.share({ text }); return; } }
+    catch (e) { if (e && e.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(url); toast("Link kopiert"); } catch { window.prompt("Link zum Kopieren:", url); }
+  }
+  function choice(name, checked) {
+    const opt = (v, title, sub) => h("label", null, h("input", { type: "radio", name, value: v, checked: (v === "watch") === checked }),
+      h("span", null, title, h("small", null, sub)));
+    return h("div", { class: "choice" },
+      opt("koop", "Zusammen rätseln", "Ihr setzt beide Glyphen und sendet, bei Frei und Blitz. Das Tagessignal bleibt solo, dort schaut der Gast zu."),
+      opt("watch", "Nur zuschauen lassen", "Der Gast sieht live mit, tippen kann er nichts."));
+  }
+  function dialog() {
+    const body = $("koop-body");
+    if (role === "host") {
+      const ch = choice("koopmode", watch);
+      ch.addEventListener("change", e => { watch = e.target.value === "watch";
+        try { sessionStorage.setItem(NS + "room", JSON.stringify({ code, watch })); } catch { /* egal */ }
+        push(true); bar(); });
+      body.replaceChildren(
+        h("p", null, "Schick diesen Link. Wer ihn öffnet, ist in deinem Raum."),
+        h("div", { class: "linkbox" }, link()),
+        h("button", { type: "button", class: "btn primary", onclick: shareLink }, "Link teilen"),
+        h("p", { class: "muted", style: "margin-top:10px" }, !open() ? "Verbinde mit dem Raum …"
+          : peers.guests ? `${peers.guests} ${peers.guests === 1 ? "Gast ist" : "Gäste sind"} da.` : "Noch niemand da."),
+        ch,
+        h("button", { type: "button", class: "btn", onclick: () => { stop(); dialog(); } }, "Raum schließen"));
+    } else if (role === "guest") {
+      body.replaceChildren(
+        h("p", null, `Du bist Gast in Raum ${code}. Modus und Stufe wählt der Gastgeber.`),
+        h("button", { type: "button", class: "btn", onclick: () => { leave(); dialog(); } }, "Raum verlassen"));
+    } else {
+      const ch = choice("koopnew", false);
+      body.replaceChildren(
+        h("p", null, "Öffne einen Raum und schick den Link: Ihr seht denselben Schirm in Echtzeit."),
+        ch,
+        h("button", { type: "button", class: "btn primary",
+          onclick: () => host(ch.querySelector("input:checked").value === "watch") }, "Raum öffnen"),
+        h("p", { class: "muted", style: "margin-top:10px" }, "Dafür verbindet sich dein Browser mit dem Xenoglyph-Dienst bei Cloudflare (siehe Datenschutz)."));
+    }
+  }
+  function boot() {
+    const m = location.hash.match(/^#koop-([A-Za-z2-9]{5})$/);
+    if (m) { join(m[1].toUpperCase()); started = true; return; }
+    started = true;
+    let r = null; try { r = JSON.parse(sessionStorage.getItem(NS + "room")); } catch { /* keiner */ }
+    if (r && /^[A-Z2-9]{5}$/.test(r.code)) { role = "host"; code = r.code; watch = !!r.watch; connect(); bar(); }
+  }
+  addEventListener("hashchange", () => { const m = location.hash.match(/^#koop-([A-Za-z2-9]{5})$/); if (m) join(m[1].toUpperCase()); });
+  return {
+    get guest() { return role === "guest"; },
+    get guestCan() { return canGuest(); },
+    get team() { return role === "host" && !watch && peers.guests > 0; },
+    get waitText() {
+      if (!open()) return "Verbinde mit dem Raum …";
+      if (!peers.host) return "Der Gastgeber ist gerade nicht verbunden.";
+      if (!synced) return "Warte auf den Schirm des Gastgebers …";
+      return ui.kind === "tag" ? "Beim Tagessignal schaust du zu: Das knackt jeder selbst." : "Du schaust zu.";
+    },
+    act(a) {   // true: als Gast verschickt (oder verweigert), nichts lokal tun
+      if (role !== "guest") return false;
+      if (canGuest()) send({ t: "act", a }); else toast(ui.kind === "tag" ? "Beim Tagessignal schaust du zu" : "Du schaust zu");
+      return true;
+    },
+    mark(e) { if (role === "host") ev = e; },
+    push, boot, dialog,
+  };
+})();
+
+// --- Rangliste: Freundesgruppe mit Gruppencode (gleicher Dienst) ---------------------
+// Tagessignal-Ergebnisse und Blitz-Bestwerte gehen nur raus, wenn man einer Gruppe beigetreten ist. Klappt das Senden
+// nicht, bleibt das Ergebnis in einer kleinen Warteschlange und geht beim nächsten Öffnen der Seite raus.
+const Crew = (() => {
+  let board = null, err = "";
+  const me = () => load("crew", null);
+  const okGroup = g => /^[a-z0-9-]{6,32}$/.test(g);
+  async function call(method, body) {
+    const c = me();
+    const r = await fetch(`https://${NET}/board/${c.group}`, { method, cache: "no-store",
+      headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json();
+    if (j.error) { const e = new Error(j.error); e.server = true; throw e; }
+    return j.board || j;
+  }
+  async function flush() {
+    const c = me(); if (!c) return;
+    const q = load("crewq", []);
+    while (q.length) {
+      try { board = await call("POST", { ...q[0], name: c.name }); }
+      catch (e) { if (!e.server) break; }   // Netz weg: später nochmal; Ablehnung durch den Dienst: verwerfen
+      q.shift(); save("crewq", q);
+    }
+    if ($("crew").open) dialog();
+  }
+  function report(kind, mode, value) {
+    if (!me()) return;
+    save("crewq", [...load("crewq", []), { kind, mode, day: today, value }].slice(-20));
+    flush();
+  }
+  async function refresh() {
+    if (!me()) return;
+    try { board = await call("GET"); err = ""; } catch (e) { err = e.server ? e.message : "Keine Verbindung zum Dienst."; }
+    dialog();
+  }
+  function table(rows) {
+    const c = me();
+    return h("table", null, rows.map(([name, v]) => h("tr", { class: name === c.name ? "me" : null }, h("td", null, name), h("td", { class: "v" }, v))));
+  }
+  function perMode(list, fmt, empty) {
+    const out = [];
+    for (const [k, mm] of Object.entries(MODES)) {
+      const rows = list.filter(r => r.mode === k);
+      if (rows.length) out.push(h("h4", null, mm.label), table(rows.map(r => [r.name, fmt(r, mm)])));
+    }
+    return out.length ? out : [h("p", { class: "none" }, empty)];
+  }
+  function dialog() {
+    const body = $("crew-body"), c = me();
+    if (!c) {
+      const name = h("input", { type: "text", maxlength: "16", autocomplete: "nickname", placeholder: "z. B. KK" });
+      const group = h("input", { type: "text", maxlength: "32", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "leer lassen = neue Gruppe" });
+      const msg = h("p", { class: "muted" });
+      const go = () => {
+        const n = name.value.replace(/\s+/g, " ").trim(), g = group.value.trim().toLowerCase();
+        if (!n || n.length > 16) { msg.textContent = "Bitte einen Spitznamen mit 1 bis 16 Zeichen."; return; }
+        const code = g || `xg-${Array.from(crypto.getRandomValues(new Uint8Array(8)), b => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("")}`;
+        if (!okGroup(code)) { msg.textContent = "Der Gruppencode hat 6 bis 32 Zeichen: Kleinbuchstaben, Ziffern, Bindestrich."; return; }
+        save("crew", { group: code, name: n }); board = null; err = ""; dialog(); refresh();
+      };
+      body.replaceChildren(
+        h("p", null, "Eine Rangliste nur für euch: Wer den Gruppencode kennt, sieht die Tagessignale, Serien und Blitz-Bestwerte der anderen."),
+        h("label", { class: "field" }, "Spitzname", name),
+        h("label", { class: "field" }, "Gruppencode (von einem Freund, oder leer für eine neue Gruppe)", group),
+        h("button", { type: "button", class: "btn primary", onclick: go }, "Beitreten"), msg,
+        h("p", { class: "muted" }, "Ab dann gehen deine Ergebnisse an den Xenoglyph-Dienst bei Cloudflare (siehe Datenschutz)."));
+      return;
+    }
+    const share = async () => {
+      const text = `Xenoglyph-Rangliste: Gruppencode ${c.group} (Pokal-Knopf auf ${SHARE_URL})`;
+      try { await navigator.clipboard.writeText(text); toast("Gruppencode kopiert"); } catch { window.prompt("Zum Kopieren:", text); }
+    };
+    const out = [h("p", { class: "muted" }, `Gruppe ${c.group} · du bist ${c.name}`)];
+    if (err) out.push(h("p", { class: "none" }, err));
+    if (!board) out.push(h("p", { class: "none" }, err ? "" : "Lade …"));
+    else out.push(h("div", { class: "rank" },
+      h("h3", null, `Tagessignal heute`),
+      perMode(board.tag, (r, mm) => r.tries ? `${r.tries}/${mm.tries}` : "✗", "Heute hat noch niemand gespielt."),
+      h("h3", null, "Serien"),
+      board.streak.length ? table(board.streak.map(r => [r.name, `${r.days} ${r.days === 1 ? "Tag" : "Tage"}`])) : h("p", { class: "none" }, "Noch keine Serie."),
+      h("h3", null, "Blitz-Bestwerte"),
+      perMode(board.blitz, r => String(r.best), "Noch kein Blitz gespielt.")));
+    out.push(h("button", { type: "button", class: "btn primary", onclick: share }, "Gruppencode teilen"),
+      h("button", { type: "button", class: "btn", onclick: () => { save("crew", null); save("crewq", []); board = null; dialog(); } }, "Gruppe verlassen"),
+      h("button", { type: "button", class: "btn", onclick: async () => {
+        if (!window.confirm(`Alle Einträge von „${c.name}“ in dieser Gruppe löschen?`)) return;
+        try { board = await call("DELETE", { name: c.name }); toast("Einträge gelöscht"); } catch { toast("Löschen hat nicht geklappt"); }
+        dialog(); } }, "Meine Einträge löschen"));
+    body.replaceChildren(...out);
+  }
+  return { report, flush, dialog, open() { dialog(); $("crew").showModal(); refresh(); } };
+})();
+
 // --- Züge -----------------------------------------------------------------------
 function place(c) {
+  if (Net.act({ k: "place", c })) return;
   if (G.over) return;
   const i = G.cur.indexOf(null);
   if (i < 0) return;
   if (ui.kind === "blitz" && !G.blitz.end) G.blitz.end = Date.now() + BLITZ_MS;   // die Uhr startet mit der ersten Glyphe
-  G.cur[i] = c; persist(); Snd.place(c); buzz(8); FX.drawAt = i; render();
+  G.cur[i] = c; persist(); Snd.place(c); buzz(8); FX.drawAt = i; Net.mark({ k: "place", c, i }); render();
 }
 function clearAt(i) {
+  if (Net.act({ k: "clear", i })) return;
   if (G.over || G.cur[i] == null) return;
-  G.cur[i] = null; persist(); Snd.clear(); render();
+  G.cur[i] = null; persist(); Snd.clear(); Net.mark({ k: "clear" }); render();
 }
 function undo() {
   const i = G.cur.reduce((last, c, j) => c != null ? j : last, -1);
@@ -1007,11 +1344,14 @@ function finish(won) {
   G.ana = analyse(MODES[ui.mode], G.guesses);
   justEnded = true;
   count(won);
+  Net.mark({ k: won ? "won" : "lost" });
+  if (ui.kind === "tag") Crew.report("tag", ui.mode, won ? G.guesses.length : 0);
   if (won && ui.kind === "tag" && logWin()) setTimeout(() => toast("Neuer Stern im Logbuch"), 1400);
   if (won) { Snd.won(); Sky.warp(1700); buzz([20, 40, 20, 40, 60]); }
   else { Snd.lost(); buzz(120); }
 }
 function submit() {
+  if (Net.act({ k: "submit" })) return;
   const m = MODES[ui.mode];
   if (G.over || G.cur.includes(null)) return;
   FX.beam();
@@ -1022,27 +1362,29 @@ function submit() {
   if (ui.kind === "blitz") { blitzStep(r); persist(); render(); return; }
   if (r.exact === m.len) finish(true);
   else if (G.guesses.length >= m.tries) finish(false);
-  else { Snd.send(); buzz(15); }
+  else { Snd.send(); buzz(15); Net.mark({ k: "send" }); }
   persist(); render();
 }
 function giveUp() {
-  if (G.over || ui.kind !== "frei" || !G.guesses.length) return;
+  if (Net.guest || G.over || ui.kind !== "frei" || !G.guesses.length) return;
   if (!window.confirm("Signal aufgeben? Es zählt als nicht entschlüsselt.")) return;
   G.over = "lost"; G.gaveUp = true; G.ana = analyse(MODES[ui.mode], G.guesses); justEnded = true;
-  count(false); Snd.lost(); persist(); render();
+  count(false); Snd.lost(); Net.mark({ k: "lost" }); persist(); render();
 }
 
 // Blitz: drei Minuten, nach jedem Code (geknackt oder nicht) sofort der nächste
 function blitzStep(r) {
   const m = MODES[ui.mode], b = G.blitz;
-  if (r.exact === m.len) { b.solved++; Snd.solved(); Sky.warp(450); FX.rings(2); buzz([15, 30, 15]); toast(`Geknackt! ${b.solved} im Kasten`); }
-  else if (G.guesses.length >= m.tries) { b.failed++; Snd.lost(); buzz(80); toast("Nicht geknackt. Der Code war:", G.secret, 2800); }
-  else { Snd.send(); buzz(15); return; }
+  if (r.exact === m.len) { b.solved++; Snd.solved(); Sky.warp(450); FX.rings(2); buzz([15, 30, 15]); toast(`Geknackt! ${b.solved} im Kasten`); Net.mark({ k: "solved" }); }
+  else if (G.guesses.length >= m.tries) { b.failed++; Snd.lost(); buzz(80); toast("Nicht geknackt. Der Code war:", G.secret, 2800); Net.mark({ k: "missed", code: G.secret }); }
+  else { Snd.send(); buzz(15); Net.mark({ k: "send" }); return; }
   G.secret = makeSecret(m, cryptoInt); G.guesses = []; G.cur = Array(m.len).fill(null); fresh = -1;
 }
 function endBlitz() {
   G.over = "time"; justEnded = true;
   G.blitz.record = countBlitz();
+  if (!Net.team) Crew.report("blitz", ui.mode, G.blitz.solved);   // Team-Blitz zählt nicht für die eigene Rangliste
+  Net.mark({ k: "time" });
   if (G.blitz.solved) { Snd.won(); Sky.warp(1200); } else Snd.lost();
   persist(); render();
 }
@@ -1050,14 +1392,15 @@ const mmss = ms => { const sec = Math.max(0, Math.ceil(ms / 1000)); return `${Ma
 function blitzTick() {
   if (ui.kind !== "blitz" || !G.blitz || !G.blitz.end || G.over) return;
   const left = G.blitz.end - Date.now();
-  if (left <= 0) { endBlitz(); return; }
+  if (left <= 0) { if (!Net.guest) endBlitz(); return; }   // beim Gast beendet der Gastgeber die Runde
   const t = $("timer");
   if (t) t.textContent = mmss(left);
   $("cap").classList.toggle("low", left < 20000);
   Snd.tension(tensionNow());
 }
-function freshGame() { G = newGame(); persist(); render(); }
+function freshGame() { if (Net.act({ k: "new" })) return; G = newGame(); persist(); render(); }
 function switchTo(kind, mode) {
+  if (Net.guest) { toast("Modus und Stufe wählt der Gastgeber"); return; }
   ui = { kind: kind || ui.kind, mode: mode || ui.mode };
   save("ui", ui); fresh = -1; loadGame(); render();
 }
@@ -1140,9 +1483,9 @@ function render() {
   $("sub").textContent = ui.kind === "tag" ? `Tagessignal · ${weekday(today)} ${dmy(today).slice(0, 6)}` : blitz ? "Blitz · 3 Minuten" : "Freies Spiel";
 
   $("kind").replaceChildren(...Object.entries(KINDS).map(([k, label]) =>
-    h("button", { type: "button", "aria-pressed": String(k === ui.kind), onclick: () => switchTo(k) }, label)));
+    h("button", { type: "button", "aria-pressed": String(k === ui.kind), disabled: Net.guest, onclick: () => switchTo(k) }, label)));
   $("modes").replaceChildren(...Object.entries(MODES).map(([k, mm]) =>
-    h("button", { type: "button", "aria-pressed": String(k === ui.mode), onclick: () => switchTo(null, k) }, mm.label, h("small", null, mm.sub))));
+    h("button", { type: "button", "aria-pressed": String(k === ui.mode), disabled: Net.guest, onclick: () => switchTo(null, k) }, mm.label, h("small", null, mm.sub))));
 
   const cap = $("cap");
   if (blitz) {
@@ -1202,7 +1545,7 @@ function render() {
   } else if (G.over) {
     if (!G.ana) { G.ana = analyse(m, G.guesses); persist(); }
     const won = G.over === "won";
-    const buttons = ui.kind === "tag"
+    const buttons = Net.guest && ui.kind === "tag" ? [] : ui.kind === "tag"
       ? [h("button", { type: "button", class: "btn primary", onclick: share }, "Ergebnis teilen"),
          h("button", { type: "button", class: "btn", onclick: () => switchTo("frei") }, "Freies Spiel")]
       : [h("button", { type: "button", class: "btn primary", onclick: freshGame }, "Neues Signal", h("kbd", null, "Enter"))];
@@ -1210,12 +1553,14 @@ function render() {
       h("h2", null, won ? "Kontakt hergestellt" : "Signal verloren"),
       h("p", null, won ? `Entschlüsselt in ${n} von ${m.tries} Versuchen.` : G.gaveUp ? "Aufgegeben. Die Sonde sendete:" : "Die Sonde sendete:"),
       h("div", { class: "gl" }, G.secret.map(c => glyph(c))),
-      ui.kind === "tag" ? msgBlock() : null,
-      anaBlock(G.ana),
+      ui.kind === "tag" && !Net.guest ? msgBlock() : null,
+      anaBlock(G.ana || analyse(m, G.guesses)),
       h("div", { class: "buttons" }, buttons),
       ui.kind === "tag" ? h("div", { class: "next", id: "countdown" }, `Nächstes Tagessignal in ${untilNext()}`) : null,
       won ? h("div", { class: "tip" }, "Gefällt dir Xenoglyph? ",
         h("a", { href: "https://ko-fi.com/derniesner", target: "_blank", rel: "noopener noreferrer" }, "☕ Unterstütz mich auf Ko-fi")) : null);
+  } else if (Net.guest && !Net.guestCan) {
+    dock = h("section", { class: "watchnote" }, Net.waitText);
   } else {
     const legend = blitz && !G.blitz.end
       ? h("div", { class: "legend" }, "Die Uhr startet mit der ersten Glyphe: 3 Minuten, so viele Codes wie möglich.")
@@ -1227,12 +1572,12 @@ function render() {
       h("div", { class: "actions" },
         h("button", { type: "button", class: "btn", disabled: G.cur.every(c => c == null), onclick: undo }, "Zurück"),
         h("button", { type: "button", class: "btn primary", disabled: G.cur.includes(null), onclick: submit }, "Senden", h("kbd", null, "Enter"))),
-      ui.kind === "frei" && n ? h("button", { type: "button", class: "giveup", onclick: giveUp }, "Aufgeben") : null);
+      ui.kind === "frei" && n && !Net.guest ? h("button", { type: "button", class: "giveup", onclick: giveUp }, "Aufgeben") : null);
   }
   $("dock").className = G.over ? "dock over" : "dock";
   $("dock").replaceChildren(dock);
 
-  const st = load("stats", {})[`${ui.kind}.${ui.mode}`];
+  const st = Net.guest ? null : load("stats", {})[`${ui.kind}.${ui.mode}`];
   if (st && st.played) {
     const tiles = blitz
       ? [[String(st.best), "Bestwert"], [(st.total / st.played).toFixed(1).replace(".", ","), "Ø Codes"], [String(st.played), "Runden"]]
@@ -1246,6 +1591,8 @@ function render() {
   FX.after(justEnded);
 
   // Frisch entschlüsselter Funkspruch tippt sich ein
+  Net.push();
+
   if (justEnded && G.over === "won" && ui.kind === "tag" && !still) {
     const tx = $("dock").querySelector(".msg:not(.locked) .tx");
     if (tx) {
@@ -1493,7 +1840,7 @@ function shootingStar() {
 // --- Start ----------------------------------------------------------------------
 function tick() {
   const now = berlin().date;
-  if (now !== today) { today = now; dropOldDays(today); loadGame(); render(); return; }
+  if (now !== today) { today = now; dropOldDays(today); if (!Net.guest) { loadGame(); render(); } return; }
   const cd = $("countdown");
   if (cd) cd.textContent = `Nächstes Tagessignal in ${untilNext()}`;
 }
@@ -1513,6 +1860,8 @@ $("rules-near").replaceWith(legendChip("near", ICON_NEAR, "n"));
 $("help").addEventListener("click", () => $("rules").showModal());
 $("lbbtn").addEventListener("click", openLog);
 $("legalbtn").addEventListener("click", () => $("legal").showModal());
+$("koopbtn").addEventListener("click", () => { Net.dialog(); $("koop").showModal(); });
+$("crewbtn").addEventListener("click", () => Crew.open());
 $("rules").addEventListener("close", () => save("seen", true));
 $("music").addEventListener("click", toggleMusic);
 $("sound").addEventListener("click", () => { Snd.fx = !Snd.fx; save("sound", Snd.fx); syncAudioButtons(); if (Snd.fx) Snd.place(4); });
@@ -1522,7 +1871,7 @@ if (musicWanted) {
   addEventListener("pointerdown", kick, { once: true }); addEventListener("keydown", kick, { once: true });
 }
 document.addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $("rules").open || $("logbook").open || $("legal").open) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]")) return;
   const m = MODES[ui.mode];
   if (/^[1-8]$/.test(e.key) && +e.key <= m.colors) { place(+e.key - 1); e.preventDefault(); }
   else if (e.key === "Backspace") { undo(); e.preventDefault(); }
@@ -1536,6 +1885,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) tick
 
 dropOldDays(today);
 loadGame();
+Net.boot();
+Crew.flush();
 syncAudioButtons();
 Sky.start();
 FX.start();

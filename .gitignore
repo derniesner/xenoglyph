@@ -1,2 +1,4 @@
 __pycache__/
 *.pyc
+worker/.wrangler/
+worker/node_modules/
