@@ -806,6 +806,7 @@ const Snd = (() => {
   let ctx = null, sfxBus, musicBus, padIn, sparkIn, delayIn, wetIn, timer = 0, nextChord = 0, nextBell = 0, ci = 0;
   let musicOn = false, fxOn = true, lp = null, tens = 0, nextPulse = 0;
   let mainBus, technoBus, tPad, tDelay, noiseBuf, variant = "main", nextStep = 0, step = 0;
+  let quick = false;   // erster Akkord nach dem Start blendet schnell ein, sonst klingt der Start wie Stille (KK 16.12.)
 
   function impulse(sec, decay) {
     const len = Math.round(ctx.sampleRate * sec), buf = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -850,8 +851,9 @@ const Snd = (() => {
     return ctx;
   }
   function chord(t) {
-    const notes = CHORDS[ci++ % CHORDS.length], dur = 15;
-    const env = (g, peak) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 4.5);
+    const notes = CHORDS[ci++ % CHORDS.length], dur = 15, att = quick ? 1 : 4.5;
+    quick = false;
+    const env = (g, peak) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + att);
                                g.gain.setValueAtTime(peak, t + dur - 5); g.gain.linearRampToValueAtTime(0, t + dur); };
     const bg = ctx.createGain(), bo = ctx.createOscillator();
     env(bg, .16); bg.connect(mainBus);
@@ -980,8 +982,8 @@ const Snd = (() => {
     if (on) {
       if (!init()) return;
       try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* nur iOS */ }
-      ramp(.55, 3);
-      if (!timer) { nextChord = Math.max(nextChord, ctx.currentTime + .05); nextBell = Math.max(nextBell, ctx.currentTime + 2.5); pump(); timer = setInterval(pump, 300); }
+      ramp(.55, 1);
+      if (!timer) { nextChord = Math.max(nextChord, ctx.currentTime + .05); nextBell = Math.max(nextBell, ctx.currentTime + .4); quick = true; pump(); timer = setInterval(pump, 300); }
     } else if (ctx) {
       ramp(0, 1.2); clearInterval(timer); timer = 0;
     }
