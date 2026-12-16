@@ -51,7 +51,7 @@
   /* --- Kopf --------------------------------------------------------------- */
   main { max-width: 460px; margin: 0 auto; padding: calc(10px + env(safe-area-inset-top)) 12px 24px; }
   header { position: relative; text-align: center; padding: 46px 0 10px; }
-  .tools { position: absolute; top: 0; display: flex; gap: 6px; }
+  .tools { position: absolute; z-index: 2; top: 0; display: flex; gap: 6px; }   /* über dem Titel: sein filter legt ihn sonst über die Knöpfe */
   .tools.l { left: 0; } .tools.r { right: 0; }
   .back { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line);
           background: var(--panel); color: var(--dim); font: 600 11.5px var(--mono); letter-spacing: .08em; text-decoration: none; text-transform: uppercase; }
