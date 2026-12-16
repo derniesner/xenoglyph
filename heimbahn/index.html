@@ -869,7 +869,7 @@ const MEL = [   // je Akkord: [Achtel, MIDI, Länge in Achteln]
 const hz = m => 440 * Math.pow(2, (m - 69) / 12);
 const Snd = {
   ctx: null, out: null, wet: null, echo: null, noise: null, fx: load("sound", true), want: load("music", true),
-  running: false, mTimer: 0, mNext: 0, mStep: 0, mChord: 0, flying: false, eng: null, lastTick: 0,
+  mTimer: 0, mNext: 0, mStep: 0, mChord: 0, flying: false, eng: null, lastTick: 0,
   init() {
     if (this.ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -885,10 +885,15 @@ const Snd = {
     const nd = this.noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     document.addEventListener("visibilitychange", () => { if (document.hidden) c.suspend(); else c.resume(); });
   },
+  get running() { return !!this.ctx && this.ctx.state === "running"; },
+  // Aus einer Geste heraus aufwecken: iOS gibt Ton erst beim Loslassen frei und hält ihn nach einem App-Wechsel an.
+  // Ein stiller Puffer schaltet ältere iOS-Versionen frei (wie in Xenoglyph).
   wake() {
-    this.init(); if (!this.ctx) return;
-    if (this.ctx.state !== "running") this.ctx.resume().then(() => { this.running = true; }).catch(() => {});
-    else this.running = true;
+    this.init(); if (!this.ctx || document.hidden) return;
+    if (this.ctx.state !== "running") {
+      try { const src = this.ctx.createBufferSource(); src.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate); src.connect(this.ctx.destination); src.start(0); } catch { /* egal */ }
+      this.ctx.resume().catch(() => {});
+    }
     if (this.want && !this.mTimer) this.music(true);
   },
   env(g, t, peak, a, dur) { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + dur); },
@@ -933,6 +938,7 @@ const Snd = {
   music(on) {
     if (!on) { clearInterval(this.mTimer); this.mTimer = 0; if (this.mBus) { const t = this.ctx.currentTime; this.mBus.gain.setTargetAtTime(.0001, t, .4); this.mBus = null; } return; }
     this.init(); if (!this.ctx || this.mTimer) return;
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* nur iOS */ }
     const c = this.ctx;
     this.mBus = c.createGain(); this.mBus.gain.setValueAtTime(.0001, c.currentTime); this.mBus.gain.exponentialRampToValueAtTime(1, c.currentTime + 2.5);
     this.mBus.connect(this.out);
@@ -1036,6 +1042,8 @@ setInterval(() => { const d = berlin().date; if (d !== today && !flight) { today
 addEventListener("resize", () => { fit(); clearTimeout(sky.t); sky.t = setTimeout(sky, 200); });
 
 fit(); sky(); syncAudio(); setup("tag"); requestAnimationFrame(frame);
+// War die Musik an, startet sie sofort, wo der Browser Autoplay für die Seite erlaubt; sonst beim ersten Tippen (KK 16.12.)
+if (Snd.want) Snd.music(true);
 if (Snd.want) setTimeout(() => { if (!Snd.running && !document.querySelector("dialog[open]")) toast("♪ Musik startet beim ersten Tippen"); }, 900);
 if (!load("seen", false)) { try { $("rules").showModal(); } catch { /* alter Browser: Anleitung über ? */ } }
 </script>
