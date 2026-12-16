@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#03040b">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Xenoglyph Studio: Bau Beats aus den Glyphen einer fremden Sonde. Direkt im Browser, als Link teilbar.">
+<title>Xenoglyph Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2306071a'/%3E%3Cpath d='M2.5 12c2-6 4.3-6 6.3 0s4.3 6 6.3 0 4.3-6 6.3 0' fill='none' stroke='%23ff6b5a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<!--
+  Xenoglyph Studio (KK 16.12.2026): Beatmaker als zweite Seite neben dem Code-Knacker (../index.html), unter
+  xenoglyph.derniesner.de/studio/. Acht Glyphen sind acht Klänge auf 16 Schritten je Takt. Bass, Glocke und
+  Akkord-Stab folgen den Akkorden des Xenoglyph-Themas (Am9 · Fmaj7 · Cmaj9 · Em7, auf Wunsch ein Akkord je Takt),
+  darum klingt jedes Muster in sich stimmig. Alles läuft im Browser: Klang per Web Audio, das Muster liegt in
+  localStorage und lässt sich als Link teilen (im #-Teil der Adresse, der nie an einen Server geht). Kein Server-Aufruf,
+  keine Dateien von außen; die CSP im Kopf verbietet jedes Nachladen.
+  Glyphen-Formen und Farben wie GLYPHS in ../index.html; die Klangfarben sind an die Blitz-Musik dort angelehnt,
+  müssen aber nicht gleich bleiben.
+-->
+<style>
+  :root {
+    --bg: #03040b; --ink: #e9ecff; --dim: #8b90b8; --line: rgba(160, 170, 255, .16);
+    --panel: rgba(12, 15, 36, .74); --accent: #8f7bff;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0; min-height: 100vh; color: var(--ink); overflow-x: hidden; -webkit-tap-highlight-color: transparent;
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* --- Weltraum ----------------------------------------------------------- */
+  .nebula { position: fixed; inset: -30%; z-index: -5; pointer-events: none; }
+  .nebula.a { background:
+      radial-gradient(34% 28% at 26% 32%, rgba(124, 92, 255, .34), transparent 70%),
+      radial-gradient(26% 22% at 74% 22%, rgba(255, 70, 200, .2), transparent 70%),
+      radial-gradient(38% 32% at 60% 76%, rgba(40, 200, 255, .15), transparent 70%);
+    animation: drift 170s ease-in-out infinite alternate; }
+  .nebula.b { background:
+      radial-gradient(30% 26% at 70% 62%, rgba(255, 120, 80, .14), transparent 70%),
+      radial-gradient(28% 24% at 52% 24%, rgba(150, 110, 255, .2), transparent 70%);
+    animation: drift2 130s ease-in-out infinite alternate; opacity: calc(.45 + var(--pulse, 0) * .55); }
+  @keyframes drift { to { transform: rotate(16deg) scale(1.14); } }
+  @keyframes drift2 { from { transform: rotate(-10deg) scale(1.1); } to { transform: rotate(8deg) scale(1); } }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -4; pointer-events: none; }
+
+  main { max-width: 440px; margin: 0 auto; padding: calc(12px + env(safe-area-inset-top)) 12px 28px; }
+  header { position: relative; text-align: center; padding: 40px 0 12px; }
+  .back { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px;
+          border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--dim);
+          font: 600 12px var(--mono); letter-spacing: .08em; text-decoration: none; text-transform: uppercase; }
+  .back:hover { color: var(--ink); border-color: rgba(143, 123, 255, .5); }
+  h1 { margin: 0; font: 700 22px/1.2 var(--mono); letter-spacing: .3em; padding-left: .3em; white-space: nowrap;
+       background: linear-gradient(90deg, #6de8ff, #b48cff, #ff7ad9, #6de8ff) 0 0 / 300% 100%;
+       -webkit-background-clip: text; background-clip: text; color: transparent;
+       filter: drop-shadow(0 0 12px rgba(143, 123, 255, .55)); animation: shimmer 14s linear infinite; }
+  @keyframes shimmer { to { background-position: 300% 0; } }
+  .sub { margin-top: 5px; font: 11.5px/1.3 var(--mono); color: var(--dim); letter-spacing: .14em; text-transform: uppercase; }
+
+  /* --- Schirm: Spektrum und Anzeige -------------------------------------- */
+  .screen { position: relative; border-radius: 22px / 26px; padding: 10px; margin-bottom: 12px; overflow: hidden;
+            background: rgba(6, 8, 22, .85); border: 1px solid rgba(109, 232, 255, .25);
+            box-shadow: inset 0 0 60px 4px rgba(0, 0, 0, .8), 0 0 0 6px #0a0b18, 0 0 0 7px rgba(255, 255, 255, .07); }
+  .screen::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                   background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .25) 0 1px, transparent 1px 3px); }
+  #viz { display: block; width: 100%; height: 110px; }
+  .readout { position: absolute; left: 18px; top: 14px; font: 600 10.5px/1.5 var(--mono); letter-spacing: .14em;
+             text-transform: uppercase; color: #8fefff; text-shadow: 0 0 8px #3de6ff; pointer-events: none; }
+  .readout b { display: block; font-size: 22px; letter-spacing: .04em; color: #fff; }
+  .readout.r { left: auto; right: 18px; text-align: right; }
+
+  /* --- Bedienung ---------------------------------------------------------- */
+  .panel { border-radius: 16px; padding: 10px; background: var(--panel); border: 1px solid var(--line);
+           -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); margin-bottom: 12px; }
+  .transport { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; }
+  .play { width: 64px; height: 64px; border-radius: 50%; border: 0; display: grid; place-items: center;
+          background: linear-gradient(135deg, #5b4dff, #a24dff 60%, #e24dd0); box-shadow: 0 0 24px -6px #a24dff; }
+  .play svg { width: 26px; height: 26px; fill: #fff; }
+  .play .stop { display: none; } .play[aria-pressed="true"] .stop { display: block; } .play[aria-pressed="true"] .go { display: none; }
+  .knobs { display: grid; gap: 8px; }
+  .tempo { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; font: 600 11px var(--mono);
+           letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  .tempo output { min-width: 3.2em; text-align: right; color: var(--ink); font-size: 14px; }
+  input[type=range] { width: 100%; accent-color: #a24dff; }
+  .toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); cursor: pointer; }
+  .toggle input { accent-color: #8f7bff; width: 16px; height: 16px; }
+
+  .seg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 4px; border-radius: 12px;
+         background: rgba(8, 10, 28, .6); border: 1px solid var(--line); margin-bottom: 8px; }
+  .seg button { position: relative; border: 0; border-radius: 9px; padding: 7px 4px; background: none; color: var(--dim); font-weight: 600; font-size: 13px; }
+  .seg button[aria-pressed="true"] { background: rgba(143, 123, 255, .22); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(143, 123, 255, .5); }
+  .seg button.live::after { content: ""; position: absolute; right: 10px; top: 50%; width: 6px; height: 6px; margin-top: -3px;
+                            border-radius: 50%; background: #6dffb0; box-shadow: 0 0 6px #6dffb0; }
+
+  /* --- Raster: Zeile je Glyphe, Spalte je Schritt -------------------------- */
+  .grid { display: grid; grid-template-columns: 38px repeat(8, 1fr); gap: 5px 4px; align-items: center; }
+  .lab { width: 34px; height: 34px; border-radius: 50%; padding: 0; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+         background: rgba(8, 10, 28, .7); color: var(--c); display: grid; place-items: center; }
+  .lab svg, .cell svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .lab svg .f, .cell svg .f { fill: currentColor; stroke: none; }
+  .lab.hit { box-shadow: 0 0 14px var(--c); background: color-mix(in srgb, var(--c) 30%, #080a1c); }
+  .cell { aspect-ratio: 1; min-width: 0; border-radius: 9px; padding: 0; border: 1px solid rgba(160, 170, 255, .14);
+          background: rgba(8, 10, 28, .55); color: transparent; display: grid; place-items: center; transition: background .08s; }
+  .cell.beat { background: rgba(30, 34, 70, .6); }
+  .cell[aria-pressed="true"] { color: #fff; border-color: var(--c); background: color-mix(in srgb, var(--c) 34%, #080a1c);
+                               box-shadow: 0 0 10px -2px var(--c), inset 0 0 8px color-mix(in srgb, var(--c) 40%, transparent); }
+  .cell.now { border-color: rgba(255, 255, 255, .5); }
+  .cell.now[aria-pressed="true"] { background: var(--c); color: #0a0b18; box-shadow: 0 0 18px var(--c); }
+  .grid .h1 { display: none; }
+  .grid.show1 .h0 { display: none; } .grid.show1 .h1 { display: grid; }
+  .names { display: none; }
+
+  .row2 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+  .btn { border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; font-weight: 700; font-size: 13.5px;
+         background: rgba(18, 21, 48, .85); color: var(--ink); }
+  .btn:hover { border-color: rgba(143, 123, 255, .5); }
+  .btn.primary { border: 0; color: #fff; background: linear-gradient(90deg, #5b4dff, #a24dff 60%, #e24dd0); box-shadow: 0 0 20px -6px #a24dff; }
+  .share { width: 100%; margin-top: 8px; padding: 12px; }
+  .hint { margin: 10px 2px 0; font-size: 12.5px; color: var(--dim); line-height: 1.5; }
+  .hint kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); }
+
+  .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin: 20px 0 0; font-size: 13px; }
+  .foot a { color: var(--dim); text-decoration: none; padding: 4px 2px; }
+  .foot a:hover { color: var(--ink); }
+  .foot .kofi { padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255, 211, 109, .45); color: #ffd36d; background: rgba(255, 211, 109, .07); }
+  .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; z-index: 5;
+           padding: 9px 14px; border-radius: 10px; background: #1a1d40; border: 1px solid rgba(143, 123, 255, .5);
+           font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+
+  /* Desktop: oben Schirm und Bedienung nebeneinander, darunter das Raster über die volle Breite. Die Kästchen
+     richten sich nach dem Fenster (Höhe und Breite), damit alles ohne Scrollen auf einen Laptop-Bildschirm passt. */
+  @media (min-width: 900px) {
+    main { max-width: 1240px; padding: 22px 36px 30px; }
+    header { padding: 4px 0 18px; }
+    .back { top: 12px; }
+    h1 { font-size: 46px; letter-spacing: .42em; padding-left: .42em; }
+    .sub { font-size: 13px; letter-spacing: .22em; margin-top: 6px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 14px 18px;
+              --cell: clamp(34px, min(calc((100vh - 450px) / 8), calc((100vw - 330px) / 16)), 60px); }
+    .top { display: contents; }
+    .screen, .panel { margin: 0; }
+    #viz { height: 100%; min-height: 150px; }
+    .readout b { font-size: 26px; }
+    .play { width: 72px; height: 72px; }
+    .gridpanel { grid-column: 1 / -1; padding: 14px; }
+    .seg.halves { display: none; }
+    .grid { grid-template-columns: 128px repeat(16, var(--cell)); justify-content: center; gap: 7px 6px; }
+    .grid .h1, .grid.show1 .h0 { display: grid; }
+    .lab { width: 100%; height: calc(var(--cell) - 4px); border-radius: 12px; grid-template-columns: 30px 1fr;
+           justify-items: start; padding: 0 10px; gap: 6px; }
+    .lab svg { width: 22px; height: 22px; }
+    .names { display: inline; font: 600 12.5px var(--mono); color: var(--ink); letter-spacing: .04em; }
+    .cell { width: var(--cell); border-radius: 10px; }
+    .hint { text-align: center; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="nebula a" aria-hidden="true"></div>
+<div class="nebula b" aria-hidden="true"></div>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+  <header>
+    <a class="back" href="../">‹ Code-Knacker</a>
+    <h1>XENOGLYPH</h1>
+    <div class="sub">Studio · Beats aus Glyphen</div>
+  </header>
+  <div class="layout">
+    <div class="top">
+      <section class="screen" aria-hidden="true">
+        <canvas id="viz"></canvas>
+        <div class="readout"><span id="ro-chord">Am9</span><b id="ro-bpm">128</b>BPM</div>
+        <div class="readout r"><span>Takt</span><b id="ro-bar">1/4</b><span id="ro-step">Schritt 1</span></div>
+      </section>
+      <section class="panel">
+        <div class="transport">
+          <button class="play" id="play" type="button" aria-pressed="false" aria-label="Abspielen" title="Abspielen / Stopp (Leertaste)">
+            <svg class="go" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg>
+            <svg class="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+          </button>
+          <div class="knobs">
+            <label class="tempo">Tempo <input type="range" id="bpm" min="80" max="170" step="1" value="128"><output id="bpm-o">128</output></label>
+            <label class="toggle"><input type="checkbox" id="walk" checked> Akkorde wandern (ein Akkord je Takt)</label>
+          </div>
+        </div>
+        <div class="row2">
+          <button class="btn" type="button" data-preset="blitz">Blitz</button>
+          <button class="btn" type="button" data-preset="sonde">Sonde</button>
+          <button class="btn" type="button" data-preset="dice">Würfeln</button>
+          <button class="btn" type="button" data-preset="clear">Leeren</button>
+        </div>
+        <button class="btn primary share" id="share" type="button">Beat teilen</button>
+      </section>
+    </div>
+    <section class="panel gridpanel">
+      <div class="seg halves" id="halves">
+        <button type="button" aria-pressed="true" data-half="0">Schritte 1–8</button>
+        <button type="button" aria-pressed="false" data-half="1">Schritte 9–16</button>
+      </div>
+      <div class="grid" id="grid" role="group" aria-label="Muster: eine Zeile je Glyphe, eine Spalte je Schritt"></div>
+      <p class="hint">Kästchen antippen setzt einen Schlag. Die Glyphe links spielt ihren Klang sofort.
+        <span class="kbd-hint">Tastatur: <kbd>Leertaste</kbd> spielt und stoppt, <kbd>1</kbd>–<kbd>8</kbd> spielen die Glyphen live.</span></p>
+    </section>
+  </div>
+  <nav class="foot" aria-label="Über Xenoglyph">
+    <a class="kofi" href="https://ko-fi.com/derniesner" target="_blank" rel="noopener noreferrer">☕ Xenoglyph unterstützen</a>
+    <a href="../#impressum">Impressum &amp; Datenschutz</a>
+  </nav>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// --- Glyphen und ihre Klänge ------------------------------------------------------
+// Form und Farbe wie GLYPHS in ../index.html
+const VOICES = [
+  ["Kick", "Ring", "#3de6ff", '<circle cx="12" cy="12" r="8"/><circle class="f" cx="12" cy="12" r="2.4"/>'],
+  ["Clap", "Gabel", "#ff4fd8", '<path d="M12 21v-7M6 3.5V8a6 6 0 0 0 12 0V3.5"/>'],
+  ["Hi-Hat", "Pyramide", "#ffe14d", '<path d="M12 3.5 21 19.5H3z"/><circle class="f" cx="12" cy="14.2" r="1.9"/>'],
+  ["Open Hat", "Spirale", "#8dff5a", '<path d="M12 11.1A1.75 1.75 0 0 1 15.5 11.1 3.5 3.5 0 0 1 8.5 11.1 5.25 5.25 0 0 1 19 11.1 7 7 0 0 1 5 11.1"/>'],
+  ["Bass", "Sichel", "#b48cff", '<path d="M16 4.5A8 8 0 1 0 16 19.5 7.5 7.5 0 0 1 16 4.5z"/><circle class="f" cx="19.2" cy="12" r="1.5"/>'],
+  ["Glocke", "Welle", "#ff6b5a", '<path d="M2.5 12c2-6 4.3-6 6.3 0s4.3 6 6.3 0 4.3-6 6.3 0"/>'],
+  ["Akkord", "Sanduhr", "#ff9f2e", '<path d="M6 3.5h12L6 20.5h12z"/><circle class="f" cx="12" cy="17.2" r="1.3"/>'],
+  ["Zap", "Antenne", "#5b8cff", '<path d="M12 3v18M5.5 7.5 12 11l6.5-3.5M5.5 13.5 12 17l6.5-3.5"/>'],
+];
+// Akkorde des Xenoglyph-Themas (MIDI); Bass spielt den Grundton, Glocke ein Arpeggio, Akkord den Rest
+const CHORDS = [[45, 52, 57, 60, 64, 71], [41, 48, 57, 60, 64, 69], [48, 55, 59, 64, 67, 74], [40, 47, 55, 59, 62, 67]];
+const CHORD_NAMES = ["Am9", "Fmaj7", "Cmaj9", "Em7"];
+const ARP = [0, 2, 1, 3, 2, 4, 3, 1];
+const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+
+// --- Muster: 8 Zeilen × 16 Schritte, Tempo, Akkordwechsel --------------------------
+const PRESETS = {
+  blitz: { bpm: 132, walk: true, rows: ["x...x...x...x...", "....x.......x...", ".x.x.x.x.x.x.x.x", "..x...x...x...x.",
+                                         ".xxx.xxx.xxx.xxx", "xxxxxxxxxxxxxxxx", "x...............", "................"] },
+  sonde: { bpm: 104, walk: true, rows: ["x.........x.....", "............x...", "..x...x...x...x.", "......x.........",
+                                         "x..x....x..x....", "x..x..x..x..x...", "x.......x.......", "...............x"] },
+};
+const blank = () => Array.from({ length: 8 }, () => Array(16).fill(false));
+const fromRows = rows => rows.map(r => [...r].map(c => c === "x"));
+let S = { grid: blank(), bpm: 128, walk: true };
+
+function encode() {
+  const bytes = new Uint8Array(16);
+  S.grid.forEach((row, r) => row.forEach((on, s) => { if (on) bytes[r * 2 + (s >> 3)] |= 1 << (s & 7); }));
+  const b64 = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `b=${b64}&t=${S.bpm}&a=${S.walk ? 1 : 0}`;
+}
+function decode(str) {
+  const p = new URLSearchParams(str);
+  try {
+    const raw = atob((p.get("b") || "").replace(/-/g, "+").replace(/_/g, "/"));
+    if (raw.length !== 16) return null;
+    const grid = blank();
+    for (let r = 0; r < 8; r++) for (let s = 0; s < 16; s++) grid[r][s] = !!(raw.charCodeAt(r * 2 + (s >> 3)) & (1 << (s & 7)));
+    const bpm = Math.min(170, Math.max(80, parseInt(p.get("t"), 10) || 128));
+    return { grid, bpm, walk: p.get("a") !== "0" };
+  } catch { return null; }
+}
+const KEY = "xenoglyph.studio";
+const store = () => { try { localStorage.setItem(KEY, encode()); } catch { /* privat: dann ohne */ } };
+function boot() {
+  const fromLink = location.hash.length > 1 ? decode(location.hash.slice(1)) : null;
+  let saved = null; try { saved = decode(localStorage.getItem(KEY) || ""); } catch { /* keiner */ }
+  S = fromLink || saved || { grid: fromRows(PRESETS.blitz.rows), bpm: PRESETS.blitz.bpm, walk: true };
+  if (fromLink) { history.replaceState(null, "", location.pathname); store(); toast("Beat aus dem Link geladen"); }
+}
+
+// --- Klang -------------------------------------------------------------------------
+let ctx = null, out, wet, echo, noiseBuf, analyser;
+function init() {
+  if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ctx = new AC();
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(ctx.destination);
+  analyser = ctx.createAnalyser(); analyser.fftSize = 512; analyser.smoothingTimeConstant = .78; comp.connect(analyser);
+  out = ctx.createGain(); out.gain.value = .85; out.connect(comp);
+  // Hall
+  const len = Math.round(ctx.sampleRate * 2.4), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+  const rev = ctx.createConvolver(); rev.buffer = ir; wet = ctx.createGain(); wet.gain.value = .3; wet.connect(rev); rev.connect(out);
+  // Echo im Takt (punktierte Achtel)
+  echo = ctx.createDelay(1.5); const fb = ctx.createGain(), dark = ctx.createBiquadFilter();
+  fb.gain.value = .34; dark.type = "lowpass"; dark.frequency.value = 3000;
+  echo.connect(dark); dark.connect(fb); fb.connect(echo); dark.connect(out);
+  noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  document.addEventListener("visibilitychange", () => { if (document.hidden && !playing) ctx.suspend(); else if (!document.hidden) ctx.resume(); });
+}
+function env(g, t, peak, dur, attack = .005) {
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+}
+function hiss(t, dur, type, f, vol) {
+  const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = noiseBuf; fl.type = type; fl.frequency.value = f; fl.Q.value = .8;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  src.connect(fl); fl.connect(g); g.connect(out); src.start(t, Math.random() * .7); src.stop(t + dur + .02);
+}
+function osc(type, f, t, stop, dest) { const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.connect(dest); o.start(t); o.stop(stop); return o; }
+const SOUND = [
+  t => { const g = ctx.createGain(); env(g, t, .5, .38, .004); g.connect(out);
+         const o = osc("sine", 155, t, t + .4, g); o.frequency.exponentialRampToValueAtTime(48, t + .11); },
+  t => { hiss(t, .18, "bandpass", 1500, .16); hiss(t + .014, .14, "bandpass", 1900, .1); },
+  t => hiss(t, .045, "highpass", 9000, .05),
+  t => hiss(t, .2, "highpass", 7200, .06),
+  (t, sd, ch, s) => { const f = ctx.createBiquadFilter(), g = ctx.createGain(), len = sd * .9;
+         f.type = "lowpass"; f.Q.value = 7; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(110, t + len);
+         env(g, t, .14, len, .006); f.connect(g); g.connect(out);
+         osc("sawtooth", hz(ch[0] - 12 + (s % 4 === 2 ? 12 : 0)), t, t + len + .02, f); },
+  (t, sd, ch, s) => { const g = ctx.createGain(), g2 = ctx.createGain(), f = hz(ch[1 + ARP[s % 8]] + 12);
+         env(g, t, .06, .36, .008); g2.gain.value = .25; g.connect(out); g.connect(echo); g.connect(wet);
+         osc("sine", f, t, t + .38, g); osc("sine", f * 2.76, t, t + .38, g2); g2.connect(g); },
+  (t, sd, ch) => { const f = ctx.createBiquadFilter(), g = ctx.createGain(), dur = Math.max(.25, sd * 3);
+         f.type = "lowpass"; f.Q.value = 2; f.frequency.setValueAtTime(2600, t); f.frequency.exponentialRampToValueAtTime(500, t + dur);
+         env(g, t, .05, dur, .01); f.connect(g); g.connect(out); g.connect(wet);
+         ch.slice(1).forEach(m => { const o = osc("sawtooth", hz(m), t, t + dur + .05, f); o.detune.value = Math.random() * 16 - 8; }); },
+  t => { const g = ctx.createGain(); env(g, t, .07, .22, .003); g.connect(out); g.connect(echo);
+         const o = osc("square", 2200, t, t + .24, g); o.frequency.exponentialRampToValueAtTime(90, t + .2); },
+];
+function voice(r, t, sd, bar, s) { SOUND[r](t, sd, CHORDS[S.walk ? bar % 4 : 0], s); }
+
+// --- Takt-Uhr: plant 120 ms voraus, die Anzeige folgt dem, was gerade erklingt -------
+let playing = false, step = 0, bar = 0, nextT = 0, timer = 0;
+const queue = [];
+function tick() {
+  while (nextT < ctx.currentTime + .12) {
+    const sd = 15 / S.bpm;
+    echo.delayTime.setValueAtTime(sd * 3, nextT);
+    for (let r = 0; r < 8; r++) if (S.grid[r][step]) voice(r, nextT, sd, bar, step);
+    queue.push({ t: nextT, s: step, bar });
+    nextT += sd;
+    step = (step + 1) % 16;
+    if (!step) bar = (bar + 1) % 4;
+  }
+}
+function play(on) {
+  if (on === playing) return;
+  init();
+  playing = on;
+  $("play").setAttribute("aria-pressed", String(on));
+  $("play").setAttribute("aria-label", on ? "Stopp" : "Abspielen");
+  if (on) { step = 0; bar = 0; queue.length = 0; nextT = ctx.currentTime + .06; tick(); timer = setInterval(tick, 25); }
+  else { clearInterval(timer); queue.length = 0; showStep(-1); }
+}
+
+// --- Darstellung --------------------------------------------------------------------
+const cells = [], labs = [];
+let half = 0, now = -1;
+function buildGrid() {
+  const grid = $("grid"), kids = [];
+  VOICES.forEach(([name, glyph, color, svg], r) => {
+    const lab = document.createElement("button");
+    lab.type = "button"; lab.className = "lab"; lab.style.setProperty("--c", color);
+    lab.title = `${name} (${glyph}), Taste ${r + 1}`; lab.setAttribute("aria-label", `${name} jetzt spielen`);
+    lab.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg><span class="names">${name}</span>`;
+    lab.addEventListener("pointerdown", e => { e.preventDefault(); hit(r); });
+    lab.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); hit(r); } });
+    labs.push(lab); kids.push(lab);
+    cells.push([]);
+    for (let s = 0; s < 16; s++) {
+      const c = document.createElement("button");
+      c.type = "button"; c.className = `cell h${s >> 3}${s % 4 === 0 ? " beat" : ""}`; c.style.setProperty("--c", color);
+      c.setAttribute("aria-label", `${name}, Schritt ${s + 1}`);
+      c.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg>`;
+      c.addEventListener("click", () => toggle(r, s));
+      cells[r].push(c); kids.push(c);
+    }
+  });
+  grid.replaceChildren(...kids);
+}
+function paint() {
+  S.grid.forEach((row, r) => row.forEach((on, s) => cells[r][s].setAttribute("aria-pressed", String(on))));
+  $("bpm").value = S.bpm; $("bpm-o").textContent = S.bpm; $("ro-bpm").textContent = S.bpm; $("walk").checked = S.walk;
+}
+function toggle(r, s) {
+  S.grid[r][s] = !S.grid[r][s]; store(); paint();
+  if (S.grid[r][s] && !playing) { init(); voice(r, ctx.currentTime + .01, 15 / S.bpm, 0, s); }
+}
+function hit(r) {
+  init(); voice(r, ctx.currentTime + .005, 15 / S.bpm, playing ? bar : 0, playing ? (step + 15) % 16 : 0);
+  flash(r);
+}
+const pulse = new Float32Array(8);
+function flash(r) {
+  pulse[r] = 1;
+  labs[r].classList.add("hit"); setTimeout(() => labs[r].classList.remove("hit"), 110);
+}
+function showStep(s, b = 0) {
+  if (now >= 0) for (let r = 0; r < 8; r++) cells[r][now].classList.remove("now");
+  now = s;
+  if (s < 0) { $("ro-step").textContent = "Stopp"; document.querySelectorAll("#halves button").forEach(x => x.classList.remove("live")); return; }
+  for (let r = 0; r < 8; r++) { cells[r][s].classList.add("now"); if (S.grid[r][s]) flash(r); }
+  $("ro-step").textContent = `Schritt ${s + 1}`;
+  $("ro-bar").textContent = `${b + 1}/4`;
+  $("ro-chord").textContent = CHORD_NAMES[S.walk ? b : 0];
+  document.querySelectorAll("#halves button").forEach(x => x.classList.toggle("live", +x.dataset.half === s >> 3));
+}
+function setHalf(hf) {
+  half = hf; $("grid").classList.toggle("show1", hf === 1);
+  document.querySelectorAll("#halves button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.half === hf)));
+}
+
+// Spektrum: Balken in den Glyphenfarben, dazu je Glyphe ein Puls, wenn sie schlägt
+const viz = $("viz"), vx = viz.getContext("2d");
+function fit() {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  viz.width = viz.clientWidth * dpr; viz.height = viz.clientHeight * dpr; vx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+let bins = null;
+function frame() {
+  if (ctx && playing) while (queue.length && queue[0].t <= ctx.currentTime) { const q = queue.shift(); showStep(q.s, q.bar); }
+  const w = viz.clientWidth, hh = viz.clientHeight;
+  vx.clearRect(0, 0, w, hh);
+  if (analyser) {
+    bins = bins || new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteFrequencyData(bins);
+  }
+  const n = 48, bw = w / n;
+  let energy = 0;
+  for (let i = 0; i < n; i++) {
+    const v = bins ? bins[Math.floor(Math.pow(i / n, 1.7) * (bins.length * .7))] / 255 : 0;
+    energy += v;
+    const bh = Math.max(2, v * (hh - 16)), col = VOICES[Math.floor(i / n * 8)][2];
+    vx.fillStyle = col; vx.globalAlpha = .25 + v * .75;
+    vx.fillRect(i * bw + 1, hh - bh, bw - 2, bh);
+  }
+  vx.globalAlpha = 1;
+  for (let r = 0; r < 8; r++) if (pulse[r] > .01) {
+    vx.strokeStyle = VOICES[r][2]; vx.globalAlpha = pulse[r]; vx.lineWidth = 2;
+    vx.beginPath(); vx.arc(w * (r + .5) / 8, hh * .42, 6 + (1 - pulse[r]) * 26, 0, Math.PI * 2); vx.stroke();
+    pulse[r] *= .9;
+  }
+  vx.globalAlpha = 1;
+  document.documentElement.style.setProperty("--pulse", still ? 0 : Math.min(1, energy / n * 2.2).toFixed(2));
+  requestAnimationFrame(frame);
+}
+
+// Sternenhimmel, einmal gezeichnet
+function sky() {
+  const c = $("sky"), x = c.getContext("2d"), dpr = Math.min(2, devicePixelRatio || 1);
+  c.width = innerWidth * dpr; c.height = innerHeight * dpr; x.scale(dpr, dpr);
+  for (let i = 0; i < 260; i++) {
+    x.globalAlpha = .2 + Math.random() * .7; x.fillStyle = Math.random() < .15 ? "#b9c8ff" : "#fff";
+    x.beginPath(); x.arc(Math.random() * innerWidth, Math.random() * innerHeight, Math.random() * 1.2 + .2, 0, Math.PI * 2); x.fill();
+  }
+}
+
+let toastTimer = 0;
+function toast(text) {
+  const t = $("toast"); t.textContent = text; t.classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 1800);
+}
+function dice() {
+  const p = [[.9, .05, .05, .05], [0, .7, 0, .1], [.15, .5, .3, .5], [0, 0, .7, 0], [.5, .25, .4, .3], [.5, .3, .4, .3], [.5, 0, 0, .05], [0, 0, 0, .12]];
+  S.grid = p.map(row => Array.from({ length: 16 }, (_, s) => Math.random() < (s % 4 === 0 ? row[0] : s % 4 === 2 ? row[2] : s % 4 === 1 ? row[3] : row[1])));
+  S.grid[1] = S.grid[1].map((_, s) => s === 4 || s === 12 ? Math.random() < .85 : Math.random() < .05);
+}
+async function share() {
+  const url = `${location.origin}${location.pathname}#${encode()}`, text = `Mein Xenoglyph-Beat: ${url}`;
+  try { if (navigator.share && matchMedia("(hover: none)").matches) { await navigator.share({ text }); return; } }
+  catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(url); toast("Link kopiert"); } catch { window.prompt("Link zum Kopieren:", url); }
+}
+
+// --- Start ---------------------------------------------------------------------------
+boot(); buildGrid(); paint(); fit(); sky(); requestAnimationFrame(frame);
+addEventListener("resize", () => { fit(); clearTimeout(sky.t); sky.t = setTimeout(sky, 200); });
+$("play").addEventListener("click", () => play(!playing));
+$("bpm").addEventListener("input", e => { S.bpm = +e.target.value; $("bpm-o").textContent = S.bpm; $("ro-bpm").textContent = S.bpm; store(); });
+$("walk").addEventListener("change", e => { S.walk = e.target.checked; store(); });
+$("halves").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setHalf(+b.dataset.half); });
+$("share").addEventListener("click", share);
+document.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => {
+  const k = b.dataset.preset;
+  if (k === "clear") S.grid = blank();
+  else if (k === "dice") dice();
+  else { S.grid = fromRows(PRESETS[k].rows); S.bpm = PRESETS[k].bpm; S.walk = PRESETS[k].walk; }
+  store(); paint();
+  toast(k === "clear" ? "Leer" : k === "dice" ? "Gewürfelt" : `Vorlage „${b.textContent}“`);
+}));
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
+  if (e.key === " " && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); play(!playing); }   // auf Knöpfen löst die Leertaste den Knopf aus
+  else if (/^[1-8]$/.test(e.key) && !e.repeat) { hit(+e.key - 1); e.preventDefault(); }
+});
+addEventListener("hashchange", () => { const d = location.hash.length > 1 ? decode(location.hash.slice(1)) : null;
+  if (d) { S = d; history.replaceState(null, "", location.pathname); store(); paint(); toast("Beat aus dem Link geladen"); } });
+if (matchMedia("(hover: none)").matches) document.querySelector(".kbd-hint").remove();
+</script>
+</body>
+</html>

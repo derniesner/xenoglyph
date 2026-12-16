@@ -493,6 +493,7 @@
   </div>
   <nav class="foot" aria-label="Über Xenoglyph">
     <a class="kofi" href="https://ko-fi.com/derniesner" target="_blank" rel="noopener noreferrer">☕ Xenoglyph unterstützen</a>
+    <a href="studio/">🎛 Studio: Beats aus Glyphen</a>
     <button type="button" id="legalbtn">Impressum &amp; Datenschutz</button>
   </nav>
   <footer></footer>
@@ -1002,7 +1003,7 @@ const Snd = (() => {
     if (document.hidden) ctx.suspend(); else if (musicOn) ctx.resume();
   });
   return {
-    music, tension, style, get musicOn() { return musicOn; },
+    music, tension, style, get musicOn() { return musicOn; }, get running() { return !!ctx && ctx.state === "running"; },
     set fx(v) { fxOn = v; }, get fx() { return fxOn; },
     place: c => tone(hz(BELLS[c]), 0, .14, "triangle", .06),
     clear: () => tone(196, 0, .08, "sine", .04),
@@ -1865,11 +1866,16 @@ $("crewbtn").addEventListener("click", () => Crew.open());
 $("rules").addEventListener("close", () => save("seen", true));
 $("music").addEventListener("click", toggleMusic);
 $("sound").addEventListener("click", () => { Snd.fx = !Snd.fx; save("sound", Snd.fx); syncAudioButtons(); if (Snd.fx) Snd.place(4); });
-// Browser spielen erst nach einer Geste Ton: war die Musik an, startet sie beim ersten Tippen oder Tastendruck
+// War die Musik an, startet sie sofort, wo der Browser es erlaubt (Autoplay für die Seite freigegeben). Sonst sperrt
+// er Ton bis zur ersten Geste: dann beim ersten Tippen oder Tastendruck, und ein Hinweis sagt das, damit die stumme
+// Seite nicht wie ein Fehler wirkt (KK 16.12.).
 if (musicWanted) {
-  const kick = e => { if (musicWanted && !Snd.musicOn && !(e.target && e.target.closest && e.target.closest("#music"))) Snd.music(true); };
+  Snd.music(true);
+  const kick = e => { if (musicWanted && !Snd.running && !(e.target && e.target.closest && e.target.closest("#music"))) Snd.music(true); };
   addEventListener("pointerdown", kick, { once: true }); addEventListener("keydown", kick, { once: true });
+  setTimeout(() => { if (musicWanted && !Snd.running && !document.querySelector("dialog[open]")) toast("♪ Musik startet beim ersten Tippen"); }, 900);
 }
+if (location.hash === "#impressum") { history.replaceState(null, "", location.pathname + location.search); $("legal").showModal(); }   // Link aus dem Studio
 document.addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]")) return;
   const m = MODES[ui.mode];
@@ -1894,7 +1900,7 @@ render();
 setInterval(tick, 30000);
 setInterval(blitzTick, 250);
 if (!still) setTimeout(shootingStar, 3500);
-if (!load("seen", false)) { try { $("rules").showModal(); } catch { /* alter Browser: Anleitung über ? */ } }
+if (!load("seen", false) && !$("legal").open) { try { $("rules").showModal(); } catch { /* alter Browser: Anleitung über ? */ } }
 </script>
 </body>
 </html>
