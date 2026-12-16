@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Liefert Xenoglyph aus: nur index.html und studio/index.html, sonst nichts (kein .git, kein Verzeichnis-Listing).
+"""Liefert Xenoglyph aus: nur die Seiten in PAGES, sonst nichts (kein .git, kein Verzeichnis-Listing).
 
 Bindet 127.0.0.1:8770; ins Tailnet kommt die Seite über `tailscale serve --https=8443` auf dem Windows-Host.
 Die Datei wird je Anfrage gelesen: Änderungen an index.html brauchen keinen Neustart. Nur Standardbibliothek.
@@ -11,7 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PAGES = {"/": ROOT / "index.html", "/index.html": ROOT / "index.html",
-         "/studio/": ROOT / "studio" / "index.html", "/studio/index.html": ROOT / "studio" / "index.html"}
+         "/studio/": ROOT / "studio" / "index.html", "/studio/index.html": ROOT / "studio" / "index.html",
+         "/heimbahn/": ROOT / "heimbahn" / "index.html", "/heimbahn/index.html": ROOT / "heimbahn" / "index.html"}
 HOST, PORT = "127.0.0.1", 8770
 HEADERS = {
     "Content-Type": "text/html; charset=utf-8",
@@ -31,9 +32,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, with_body: bool) -> None:
         path = self.path.split("?", 1)[0]
-        if path == "/studio":   # wie GitHub Pages: Ordner ohne Schrägstrich weiterleiten
+        if path + "/" in PAGES:   # wie GitHub Pages: Ordner ohne Schrägstrich weiterleiten
             self.send_response(301)
-            self.send_header("Location", "/studio/")
+            self.send_header("Location", path + "/")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return

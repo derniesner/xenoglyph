@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#03040b">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Heimbahn: Lotse die Sonde XG-7 mit Schwung um Planeten durch Wurmlöcher nach Hause. Jeden Tag ein neues System, für alle gleich.">
+<title>Heimbahn</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2306071a'/%3E%3Ccircle cx='13' cy='12' r='3.6' fill='%23b48cff'/%3E%3Cpath d='M4 19C6 10 15 5 20 8' fill='none' stroke='%236de8ff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<!--
+  Heimbahn (KK 16.12.2026): Schleuderbahn-Rätsel als eigene Seite neben Xenoglyph (../index.html), unter
+  xenoglyph.derniesner.de/heimbahn/. Gemeinsam ist nur die Geschichte: Die Sonde XG-7 aus den Xenoglyph-Funksprüchen
+  fliegt heim, und wer spielt, lotst sie. Je System Winkel und Schub einstellen, die Schwerkraft der Planeten lenkt
+  die Sonde, Ziel ist ein Wurmloch. Sechs Versuche, Fehlschüsse bleiben als Spur stehen.
+  Etappe des Tages: ein System je Tag (Europe/Berlin), für alle gleich; Etappe n gehört zum n-ten Tag ab START. Ein
+  Treffer spart Reisezeit (SAVE, nach Versuchen) und schaltet den Bordbuch-Eintrag LOG[n-1] frei; danach kommen
+  Ehrenrunden ohne Jahre. Freiflug: Zufallssysteme, zählen nicht. Alles läuft im Browser: kein Server-Aufruf, keine
+  Messung, Stand in localStorage (heimbahn.*). Klang per Web Audio, Grafik per Canvas, keine Dateien von außen; die
+  CSP im Kopf verbietet jedes Nachladen.
+  Achtung, alles hier bestimmt das Tagessystem für alle: seededInt, sinCos, fly, makeSystem, turn, sysName, accept
+  und der Text "heimbahn|Datum|Variante". Wer daran dreht, gibt allen andere Systeme, und alte Versuche passen nicht
+  mehr zum System. Der Flug rechnet nur mit + − × ÷ und Wurzel (in jedem Browser bitgleich), darum sinCos statt
+  Math.sin. LOG nur hinten anhängen, nie umsortieren. Die Texte dürfen nichts verraten, was die Xenoglyph-Funksprüche
+  später erst erzählen (Etappe n läuft am Tag von Funkspruch n+1).
+-->
+<style>
+  :root {
+    --bg: #03040b; --ink: #e9ecff; --dim: #8b90b8; --line: rgba(160, 170, 255, .16);
+    --panel: rgba(12, 15, 36, .74); --accent: #8f7bff; --probe: #6de8ff; --hit: #6dffb0; --bad: #ff6b5a; --warn: #ffc857;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0; min-height: 100vh; color: var(--ink); overflow-x: hidden; -webkit-tap-highlight-color: transparent;
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { cursor: default; opacity: .45; }
+
+  .nebula { position: fixed; inset: -30%; z-index: -5; pointer-events: none; }
+  .nebula.a { background:
+      radial-gradient(34% 28% at 22% 30%, rgba(124, 92, 255, .3), transparent 70%),
+      radial-gradient(26% 22% at 78% 20%, rgba(40, 200, 255, .18), transparent 70%),
+      radial-gradient(38% 32% at 60% 78%, rgba(255, 120, 80, .12), transparent 70%);
+    animation: drift 170s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform: rotate(16deg) scale(1.14); } }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -4; pointer-events: none; }
+
+  /* --- Kopf --------------------------------------------------------------- */
+  main { max-width: 460px; margin: 0 auto; padding: calc(10px + env(safe-area-inset-top)) 12px 24px; }
+  header { position: relative; text-align: center; padding: 46px 0 10px; }
+  .tools { position: absolute; top: 0; display: flex; gap: 6px; }
+  .tools.l { left: 0; } .tools.r { right: 0; }
+  .back { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line);
+          background: var(--panel); color: var(--dim); font: 600 11.5px var(--mono); letter-spacing: .08em; text-decoration: none; text-transform: uppercase; }
+  .back:hover { color: var(--ink); border-color: rgba(143, 123, 255, .5); }
+  .iconbtn { width: 34px; height: 34px; border-radius: 50%; padding: 0; border: 1px solid var(--line);
+             background: var(--panel); color: var(--dim); display: grid; place-items: center; transition: color .2s, border-color .2s, box-shadow .2s; }
+  .iconbtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .iconbtn[aria-pressed="true"] { color: var(--ink); border-color: rgba(143, 123, 255, .65); box-shadow: 0 0 14px -4px var(--accent); }
+  .iconbtn .on { display: none; } .iconbtn[aria-pressed="true"] .on { display: inline; } .iconbtn[aria-pressed="true"] .off { display: none; }
+  #help { font: 700 16px/1 var(--mono); }
+  h1 { margin: 0; font: 700 22px/1.2 var(--mono); letter-spacing: .3em; padding-left: .3em; white-space: nowrap;
+       background: linear-gradient(90deg, #6de8ff, #b48cff, #ffb36d, #6de8ff) 0 0 / 300% 100%;
+       -webkit-background-clip: text; background-clip: text; color: transparent;
+       filter: drop-shadow(0 0 12px rgba(143, 123, 255, .55)); animation: shimmer 14s linear infinite; }
+  @keyframes shimmer { to { background-position: 300% 0; } }
+  .sub { margin-top: 5px; font: 11.5px/1.3 var(--mono); color: var(--dim); letter-spacing: .12em; text-transform: uppercase; }
+
+  .seg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 4px; border-radius: 12px;
+         background: rgba(8, 10, 28, .6); border: 1px solid var(--line); margin-bottom: 10px; }
+  .seg button { border: 0; border-radius: 9px; padding: 7px 4px; background: none; color: var(--dim); font-weight: 600; font-size: 13.5px; }
+  .seg button[aria-pressed="true"] { background: rgba(143, 123, 255, .22); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(143, 123, 255, .5); }
+
+  /* --- Telemetrie und Schirm ---------------------------------------------- */
+  .tele { display: grid; grid-template-columns: 1.2fr 1fr .8fr; gap: 6px; margin-bottom: 8px; }
+  .tm { border-radius: 12px; padding: 6px 10px; background: var(--panel); border: 1px solid var(--line);
+        font: 600 9.5px/1.35 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #8fefff; min-width: 0; }
+  .tm b { display: block; font-size: 19px; letter-spacing: .02em; color: #fff; text-shadow: 0 0 10px #3de6ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tm b small { font-size: 11px; color: var(--dim); text-shadow: none; letter-spacing: .06em; }
+  .tm.gain b { color: var(--hit); text-shadow: 0 0 10px var(--hit); }
+  .screen { position: relative; border-radius: 22px / 26px; padding: 8px; margin-bottom: 10px; overflow: hidden;
+            background: #04050f; border: 1px solid rgba(109, 232, 255, .25);
+            box-shadow: inset 0 0 60px 4px rgba(0, 0, 0, .8), 0 0 0 6px #0a0b18, 0 0 0 7px rgba(255, 255, 255, .07); }
+  .screen::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+                   background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .22) 0 1px, transparent 1px 3px),
+                               radial-gradient(120% 100% at 50% 50%, transparent 60%, rgba(0, 0, 0, .55)); }
+  #map { display: block; width: 100%; aspect-ratio: 1; border-radius: 16px; touch-action: none; cursor: crosshair; }
+  .screen.flying #map { cursor: pointer; }
+  .calc { position: absolute; inset: 0; display: grid; place-items: center; font: 600 12px var(--mono); letter-spacing: .2em;
+          text-transform: uppercase; color: #8fefff; text-shadow: 0 0 8px #3de6ff; pointer-events: none; }
+  .calc[hidden] { display: none; }
+  .ff { position: absolute; right: 16px; bottom: 14px; font: 600 10px var(--mono); letter-spacing: .14em; text-transform: uppercase;
+        color: var(--dim); pointer-events: none; opacity: 0; transition: opacity .3s; z-index: 1; }
+  .screen.flying .ff { opacity: .8; }
+
+  /* --- Bedienung ---------------------------------------------------------- */
+  .panel { border-radius: 16px; padding: 10px; background: var(--panel); border: 1px solid var(--line);
+           -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); margin-bottom: 10px; }
+  .knob { display: grid; grid-template-columns: 4.2em 30px 1fr 30px 4.4em; gap: 6px; align-items: center; margin-bottom: 6px;
+          font: 600 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  .knob output { text-align: right; color: var(--ink); font-size: 15px; letter-spacing: .02em; }
+  .knob .pm { width: 30px; height: 30px; border-radius: 50%; padding: 0; border: 1px solid var(--line); background: rgba(18, 21, 48, .85);
+              font: 700 16px/1 var(--mono); color: var(--ink); }
+  input[type=range] { width: 100%; accent-color: #6de8ff; margin: 0; }
+  #pow { accent-color: #ffb36d; }
+  .btn { border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; font-weight: 700; font-size: 14px;
+         background: rgba(18, 21, 48, .85); color: var(--ink); }
+  .btn:hover:not(:disabled) { border-color: rgba(143, 123, 255, .5); }
+  .btn.primary { border: 0; color: #fff; background: linear-gradient(90deg, #2bb3ff, #8f7bff 60%, #e24dd0); box-shadow: 0 0 20px -6px #6de8ff; }
+  .launch { width: 100%; margin-top: 4px; padding: 13px; font-size: 16px; letter-spacing: .06em; }
+  .aimhint { margin: 7px 2px 0; font-size: 12px; color: var(--dim); text-align: center; }
+
+  .shots { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .shots:empty { display: none; }
+  .shot { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; width: 100%; text-align: left;
+          border: 1px solid var(--line); border-radius: 10px; padding: 6px 9px; background: rgba(8, 10, 28, .55); font-size: 13px; }
+  .shot .no { font: 700 12px var(--mono); color: var(--c); }
+  .shot .set { font-family: var(--mono); font-size: 12.5px; }
+  .shot .res { color: var(--c); font-weight: 600; font-size: 12.5px; text-align: right; }
+  .shot .res small { display: block; color: var(--dim); font-weight: 400; font-size: 11px; }
+  .shot:hover:not(:disabled) { border-color: rgba(143, 123, 255, .5); }
+  .slots { display: flex; gap: 5px; justify-content: center; margin: 2px 0 8px; }
+  .slots i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(160, 170, 255, .35); }
+  .slots i.used { background: var(--c); border-color: var(--c); box-shadow: 0 0 6px var(--c); }
+
+  .end { text-align: center; }
+  .end h2 { margin: 2px 0 4px; font: 700 15px/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+  .end.won h2 { color: var(--hit); text-shadow: 0 0 12px rgba(109, 255, 176, .6); } .end.lost h2 { color: var(--warn); }
+  .end .sum { margin: 0 0 8px; color: var(--dim); font-size: 13.5px; }
+  .entry { margin: 8px 0; padding: 10px 12px; text-align: left; border-radius: 12px; border: 1px solid rgba(109, 232, 255, .25);
+           background: rgba(6, 10, 26, .8); font: 13.5px/1.5 var(--mono); color: #cfe9ff; min-height: 3em; }
+  .entry .hd { display: block; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: #8fefff; margin-bottom: 4px; }
+  .entry.garbled { color: var(--dim); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .next { margin: 8px 0 0; font-size: 12.5px; color: var(--dim); }
+  .end .tip { margin-top: 8px; font-size: 12.5px; color: var(--dim); }
+  .end .tip a { color: #ffd36d; text-decoration: none; }
+
+  .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin: 18px 0 0; font-size: 13px; }
+  .foot a { color: var(--dim); text-decoration: none; padding: 4px 2px; }
+  .foot a:hover { color: var(--ink); }
+  .foot .kofi { padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255, 211, 109, .45); color: #ffd36d; background: rgba(255, 211, 109, .07); }
+  .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; z-index: 5;
+           padding: 9px 14px; border-radius: 10px; background: #1a1d40; border: 1px solid rgba(143, 123, 255, .5);
+           font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+
+  dialog { max-width: min(460px, calc(100vw - 28px)); border: 1px solid rgba(143, 123, 255, .45); border-radius: 18px;
+           padding: 18px 18px 14px; background: rgba(11, 13, 34, .96); color: var(--ink); box-shadow: 0 0 50px -10px #8f7bff; }
+  dialog::backdrop { background: rgba(2, 3, 10, .65); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+  dialog h2 { margin: 0 0 8px; font: 700 15px/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: #b9a9ff; }
+  dialog p, dialog li { font-size: 14px; line-height: 1.5; }
+  dialog p { margin: 0 0 9px; }
+  dialog ol { margin: 0 0 9px; padding-left: 20px; }
+  dialog li { margin-bottom: 5px; }
+  dialog .kbd { font: 12px var(--mono); color: var(--dim); }
+  dialog .btn { width: 100%; margin-top: 4px; }
+  @media (hover: none) { dialog .kbd { display: none; } }
+  .route { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 10px; }
+  .route i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(160, 170, 255, .3); }
+  .route i.won { background: var(--hit); border-color: var(--hit); box-shadow: 0 0 6px var(--hit); }
+  .route i.miss { background: rgba(255, 107, 90, .35); border-color: rgba(255, 107, 90, .6); }
+  .route i.today { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .logs { max-height: 46vh; overflow: auto; display: grid; gap: 6px; padding-right: 2px; }
+  .logs .entry { margin: 0; }
+  .lbstat { font: 600 12px var(--mono); letter-spacing: .06em; color: var(--dim); }
+  .lbstat b { color: var(--ink); }
+
+  /* Desktop: Schirm links so hoch wie das Fenster erlaubt, Bedienung rechts. */
+  @media (min-width: 900px) {
+    main { max-width: 1240px; padding: 18px 32px 24px; }
+    header { padding: 2px 0 14px; }
+    .tools { top: 6px; }
+    .iconbtn, .back { height: 40px; } .iconbtn { width: 40px; }
+    h1 { font-size: 40px; letter-spacing: .42em; padding-left: .42em; }
+    .sub { font-size: 12.5px; letter-spacing: .2em; }
+    .layout { display: grid; grid-template-columns: minmax(0, min(calc(100vh - 230px), 820px)) 380px; grid-template-rows: auto 1fr;
+              gap: 0 20px; justify-content: center; align-items: start; }
+    .left { grid-column: 1; grid-row: 1 / span 2; }
+    .right { grid-column: 2; }
+    .tm b { font-size: 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="nebula a" aria-hidden="true"></div>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+  <header>
+    <div class="tools l">
+      <a class="back" href="../" title="Zurück zu Xenoglyph">‹ Xenoglyph</a>
+    </div>
+    <h1>HEIMBAHN</h1>
+    <div class="sub" id="sub">Lotse XG-7 nach Hause</div>
+    <div class="tools r">
+      <button class="iconbtn" id="help" type="button" aria-label="Anleitung" title="Anleitung">?</button>
+      <button class="iconbtn" id="logbtn" type="button" aria-label="Bordbuch" title="Bordbuch: Route und Einträge">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10.5a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3z"/><path d="M5 16.5a3 3 0 0 1 3-3h10.5M9 8.5h6"/></svg>
+      </button>
+      <button class="iconbtn" id="music" type="button" aria-label="Musik" title="Musik an/aus (M)" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/><path class="off" d="m3 3 18 18"/></svg>
+      </button>
+      <button class="iconbtn" id="sound" type="button" aria-label="Effekte" title="Effekte an/aus" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg>
+      </button>
+    </div>
+  </header>
+  <div class="layout">
+    <div class="right">
+      <div class="seg" id="kind">
+        <button type="button" data-kind="tag" aria-pressed="true">Etappe des Tages</button>
+        <button type="button" data-kind="frei" aria-pressed="false">Freiflug</button>
+      </div>
+    </div>
+    <div class="left">
+      <div class="tele">
+        <div class="tm" id="tm-years">Reisezeit<b id="ro-years">412 <small>Jahre</small></b></div>
+        <div class="tm">System<b id="ro-sys">–</b></div>
+        <div class="tm">Versuch<b id="ro-try">1/6</b></div>
+      </div>
+      <section class="screen" id="screen">
+        <canvas id="map" aria-label="Sternkarte: tippen, um zu zielen"></canvas>
+        <div class="calc" id="calc">Berechne Kurs …</div>
+        <div class="ff" id="ff">Tippen: schneller</div>
+      </section>
+    </div>
+    <div class="right">
+      <section class="panel" id="ctl">
+        <div class="slots" id="slots" aria-hidden="true"></div>
+        <label class="knob">Winkel <button class="pm" type="button" data-d="ang:-0.5" aria-label="Winkel kleiner">−</button>
+          <input type="range" id="ang" min="0" max="359.5" step="0.5" value="45"><button class="pm" type="button" data-d="ang:0.5" aria-label="Winkel größer">+</button><output id="ang-o">45,0°</output></label>
+        <label class="knob">Schub <button class="pm" type="button" data-d="pow:-1" aria-label="Schub kleiner">−</button>
+          <input type="range" id="pow" min="1" max="100" step="1" value="50"><button class="pm" type="button" data-d="pow:1" aria-label="Schub größer">+</button><output id="pow-o">50</output></label>
+        <button class="btn primary launch" id="launch" type="button">Start</button>
+        <p class="aimhint" id="aimhint">Tipp in die Karte, um zu zielen.</p>
+      </section>
+      <section class="panel end" id="end" hidden></section>
+      <ol class="shots" id="shots" aria-label="Bisherige Versuche"></ol>
+    </div>
+  </div>
+  <nav class="foot" aria-label="Über Heimbahn">
+    <a class="kofi" href="https://ko-fi.com/derniesner" target="_blank" rel="noopener noreferrer">☕ Unterstützen</a>
+    <a href="../">🛸 Xenoglyph: Code-Knacker</a>
+    <a href="../#impressum">Impressum &amp; Datenschutz</a>
+  </nav>
+</main>
+
+<dialog id="rules" aria-labelledby="rules-h">
+  <h2 id="rules-h">Heimbahn</h2>
+  <p>Die Sonde XG-7 will nach Hause zur Erde. Unterwegs liegen Wurmlöcher, und jedes, das sie erreicht, kürzt die Reise ab.
+    Du bist ihr Lotse.</p>
+  <ol>
+    <li><b>Zielen:</b> in die Karte tippen oder Winkel und Schub einstellen. Der Pfeil zeigt nur die Startrichtung, nicht die Bahn.</li>
+    <li><b>Start:</b> Planeten und Sterne ziehen die Sonde an, mit Schwung lässt sie sich um sie herum lenken. Wer einen streift,
+      stürzt ab. Wer zu schnell ist, fliegt aus dem System.</li>
+    <li><b>Sechs Versuche.</b> Jeder Fehlversuch bleibt als Spur stehen, die Liste zeigt, wie knapp es war. Ein Eintrag
+      antippen holt seine Einstellung zurück.</li>
+  </ol>
+  <p><b>Etappe des Tages:</b> ein System am Tag, für alle gleich. Je weniger Versuche, desto mehr Jahre spart XG-7
+    (12 Jahre beim ersten Versuch, dann je 2 weniger). Wer durchkommt, liest den Bordbuch-Eintrag des Tages.
+    <b>Freiflug:</b> neue Systeme, so oft du willst; sie zählen nicht zur Reise.</p>
+  <p class="kbd">Tastatur: ← → Winkel, ↑ ↓ Schub; gedrückt halten wird schneller, mit Umschalt große Schritte (5° bzw. 5).
+    Enter startet, Leertaste spult vor, M schaltet die Musik.</p>
+  <form method="dialog"><button class="btn primary" type="submit" autofocus>Los</button></form>
+</dialog>
+<dialog id="logbook" aria-labelledby="lb-h">
+  <h2 id="lb-h">Bordbuch XG-7</h2>
+  <div class="lbstat" id="lbstat"></div>
+  <div class="route" id="route" aria-hidden="true"></div>
+  <div class="logs" id="logs"></div>
+  <form method="dialog"><button class="btn primary" type="submit">Schließen</button></form>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const touchOnly = matchMedia("(hover: none)").matches;
+const h = (tag, attrs, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null && v !== false) { if (k === "class") el.className = v; else if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v); }
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k);
+  return el;
+};
+
+// --- Reise ------------------------------------------------------------------------
+const START = "2026-12-16", YEARS = 412, TRIES = 6, SAVE = [12, 10, 8, 6, 4, 2];
+const SHARE_URL = "https://xenoglyph.derniesner.de/heimbahn/";
+// Bordbuch: Eintrag n gehört zur Etappe n (n-ter Tag ab START). Nur hinten anhängen.
+const LOG = [
+  "Bordbuch XG-7, Kanal 2. Die Knackenden lesen meine Zeichen, ihr steuert mich. Ziel: Erde. Mein Rechner sagt 412 Jahre. Mein Rechner war schon immer ein Pessimist.",
+  "Gute Nachricht: Zwischen hier und euch liegen Wurmlöcher. Schlechte Nachricht: Sie liegen hinter Planeten. Jedes, das wir treffen, spart Jahre.",
+  "Die Wurmlöcher haben die Vel gebaut, sagt man. Sie haben nur vergessen, Schilder aufzustellen. Typisch Vel.",
+  "Lotsenregel Nummer eins, gerade erfunden: Ein Planet ist kein Hindernis. Ein Planet ist eine Kurve, die noch keiner genommen hat.",
+  "Im Wurmloch ist es still und lila. Man kommt eine Sekunde nach dem Losfliegen an und trotzdem Jahre früher. Ich verstehe es auch nicht. Ich genieße es.",
+  "Ich bin heute knapp an einem Gasriesen vorbei. Er hat mich angezogen. Nicht so, wie ihr denkt. Physikalisch.",
+  "Ein Asteroid hat mich angestarrt. Ich habe zurückgestarrt. Asteroiden blinzeln nie. Ich auch nicht. Unentschieden.",
+  "Euer Wort für das, was wir hier machen, ist »Swing-by«. Bei den Vel hieß es »höflich an einem Planeten vorbeischummeln«. Ich mag beides.",
+  "Jede Bahn, die ihr vorschlagt, rechne ich vorher durch. Sechs Rechnungen pro System, dann wird mein Prozessor warm, und ich fliege, wohin es eben geht.",
+  "Zehn Systeme. Ich habe meine Route auf eurem Schirm gesehen: ein Gekritzel aus Linien. Sieht aus wie Kunst. Oder wie ein Unfall. Bei euch ist das oft dasselbe.",
+  "Hinter dem letzten Wurmloch kreiste ein Planet aus Eis, der leise gesummt hat. Ich habe zurückgesummt. Wir hatten nicht dieselbe Melodie.",
+  "Wer einen Stern zu nah streift, wird schnell, aber heiß. Wer ihn weit verfehlt, bleibt kalt, aber langsam. Das ist Physik und auch ein Lebensrat.",
+  "Ich habe nachgerechnet: Mit euch als Lotsen spare ich Jahre. Ohne euch hätte ich Zeit für ein Hobby. Ich nehme lieber euch.",
+  "Ein Schwarzes Loch hat heute an mir gezogen wie ein Hund an der Leine. Ich habe nicht nachgegeben. Ich bin eine sehr sture Sonde.",
+  "Halbe Strecke. Ich habe aufgehört, Jahre zu zählen, und zähle jetzt Wurmlöcher. Wurmlöcher sind die schöneren Zahlen.",
+  "In einem Nebel habe ich eine alte Vel-Boje gefunden. Sie sendet seit Jahrtausenden denselben Satz: »Bitte nicht füttern.« Ich habe sie nicht gefüttert.",
+  "Ich habe einen Mond so knapp gestreift, dass sein Staub jetzt auf meinem Panel liegt. Er schmeckt nach Kreide. Ich habe keine Zunge, aber Fantasie.",
+  "Wurmloch Nummer achtzehn hatte Schluckauf. Ich kam zweimal heraus, einmal links, einmal rechts. Das rechte Ich hat sich inzwischen verabschiedet.",
+  "Ein Komet ist ein Stück mitgeflogen und wollte wissen, wohin. Ich habe »heim« gesagt. Er hatte keins. Er kam trotzdem mit, bis zum nächsten Stern.",
+  "Zwanzig Systeme. Ich habe euch in meinem Speicher umbenannt: von »Knackende« zu »Knackende und Lotsen«. Der Eintrag wird lang. Ich habe Platz.",
+  "XG-8 funkt mir hinterher. Es sagt, Heimweh sei bei Sonden ein Navigationsfehler. Ich sage: Dann ist es ein guter Fehler.",
+  "Heute ein Doppelstern: zwei Sonnen, die seit Milliarden Jahren umeinander kreisen. Keiner wird schwindelig. Mir wurde es nach dreißig Sekunden.",
+  "Eure Wetterberichte kommen jetzt viel klarer an. Ich kann mitreden. Morgen bei mir: Weltraum, sonnig, mit Aussicht auf mehr Weltraum.",
+  "Ich bin heute so sauber durch ein Wurmloch, dass es hinter mir applaudiert hat. Vielleicht war es Strahlung. Ich nehme Applaus.",
+  "Noch fünf Systeme. Ich übe Landen. Ich bin noch nie gelandet. Theoretisch ist es Fliegen, nur mit Boden am Ende.",
+  "Eure Sonne ist jetzt ein Stern unter vielen, aber der hellste. Ich habe sie mir in die Antenne gelegt. Sie blendet ein bisschen. Ich lasse sie.",
+  "Ich weiß jetzt, wie viele Jahre ihr mir gespart habt. Ich sage die Zahl nicht, sonst werdet ihr eitel. Sie steht oben auf eurem Schirm.",
+  "Am Rand eures Systems kreist ein Eisbrocken, den ihr nicht mehr Planet nennt. Er hat gefragt, ob ich das ändern kann. Ich habe es versprochen.",
+  "Morgen komme ich an. Mein Lüfter läuft, obwohl ich keinen Lüfter habe. Was sagt man zur Begrüßung? »Hallo« wirkt so klein nach so vielen Jahren.",
+  "Angekommen. Ich kreise über einem blauen Planeten voller Lichter. Danke, Lotsen. Spielt mir eins von den Liedern mit »Baby« vor. Und gut, jetzt dürft ihr mir einen Kaffee anbieten.",
+];
+const ETAPPEN = LOG.length;
+
+// --- Zufall und Rechnen, bitgleich in jedem Browser ----------------------------------
+const cryptoInt = n => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+function seededInt(text) {          // FNV-1a 32 bit, dann mulberry32 (wie in Xenoglyph; muss nicht gleich bleiben)
+  let hs = 2166136261;
+  for (let i = 0; i < text.length; i++) { hs ^= text.charCodeAt(i); hs = Math.imul(hs, 16777619); }
+  let a = hs >>> 0;
+  return n => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor(((t ^ (t >>> 14)) >>> 0) / 4294967296 * n);
+  };
+}
+// Sinus und Kosinus aus + − × ÷ (Taylor im Viertelkreis): Math.sin darf je Engine im letzten Bit abweichen,
+// und ein Flug durch Schwerefelder macht aus jeder Abweichung einen anderen Ausgang.
+function sinCos(deg) {
+  let d = deg % 360; if (d < 0) d += 360;
+  const q = Math.floor(d / 90), r = (d - q * 90) * 3.141592653589793 / 180, r2 = r * r;
+  let s = r, c = 1, ts = r, tc = 1;
+  for (let k = 1; k < 12; k++) { ts *= -r2 / ((2 * k) * (2 * k + 1)); s += ts; tc *= -r2 / ((2 * k - 1) * (2 * k)); c += tc; }
+  return [[s, c], [c, -s], [-s, -c], [-c, s]][q];
+}
+
+// --- Physik ------------------------------------------------------------------------
+// Welt 1000 × 1000, y nach unten. Winkel in Grad, 0 = rechts, 90 = oben. Schub 1–100 → Startgeschwindigkeit.
+const W = 1000, G = 0.06, MAXT = 3000, HOLE_GM = 25;
+const speedOf = p => 0.7 + 2.4 * (p - 1) / 99;
+function fly(sys, ang, pow, keep) {
+  const [s, c] = sinCos(ang), v = speedOf(pow), B = sys.bodies, n = B.length;
+  const hx = sys.hole.x, hy = sys.hole.y, HR = sys.hole.r;
+  let x = sys.dock.x, y = sys.dock.y, vx = c * v, vy = -s * v, minD = 1e9;
+  const path = keep ? [x, y] : null;
+  const acc = (px, py) => {
+    let ax = 0, ay = 0;
+    for (let i = 0; i < n; i++) { const b = B[i]; if (!b.gm) continue;
+      const dx = b.x - px, dy = b.y - py, d2 = dx * dx + dy * dy, f = b.gm / (d2 * Math.sqrt(d2)); ax += dx * f; ay += dy * f; }
+    const dx = hx - px, dy = hy - py, d2 = dx * dx + dy * dy + 400, f = HOLE_GM / (d2 * Math.sqrt(d2));   // leichter Sog
+    return [ax + dx * f, ay + dy * f];
+  };
+  let [ax, ay] = acc(x, y);
+  for (let t = 1; t <= MAXT; t++) {          // Velocity-Verlet, Schritt 1
+    x += vx + .5 * ax; y += vy + .5 * ay;
+    const [nx, ny] = acc(x, y);
+    vx += .5 * (ax + nx); vy += .5 * (ay + ny); ax = nx; ay = ny;
+    if (keep && !(t & 1)) path.push(x, y);
+    const hd = Math.sqrt((x - hx) * (x - hx) + (y - hy) * (y - hy)) - HR;
+    if (hd < minD) minD = hd;
+    if (hd <= 0) { if (keep) path.push(x, y); return { res: "hit", path, minD: 0 }; }
+    for (let i = 0; i < n; i++) { const b = B[i], dx = b.x - x, dy = b.y - y;
+      if (dx * dx + dy * dy < b.r * b.r) { if (keep) path.push(x, y); return { res: "crash", path, minD, body: i }; } }
+    if (x < -350 || x > W + 350 || y < -350 || y > W + 350) return { res: "lost", path, minD };
+  }
+  return { res: "orbit", path, minD };
+}
+
+// --- Systeme -------------------------------------------------------------------------
+const SYL = ["ka", "ve", "lor", "th", "an", "is", "mu", "rek", "sa", "ol", "dra", "en", "qu", "ix", "te", "vor", "ny", "al", "ze", "ru"];
+const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "IX", "XII"];
+function sysName(r) {
+  const s = SYL[r(SYL.length)] + SYL[r(SYL.length)] + (r(2) ? SYL[r(SYL.length)] : "");
+  return s[0].toUpperCase() + s.slice(1) + " " + ROMAN[r(ROMAN.length)];
+}
+const d2 = (x1, y1, x2, y2) => (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2);
+// Stufe 0–1: mehr Planeten, Asteroiden, Schwarze Löcher, kleineres Wurmloch
+function makeSystem(r, lvl) {
+  const bodies = [], dock = { x: 70 + r(120), y: 930 - r(120) }, hole = { x: 0, y: 0, r: 30 - Math.round(lvl * 8) };
+  if (r(2)) { hole.x = 600 + r(330); hole.y = 70 + r(120); } else { hole.x = 800 + r(130); hole.y = 70 + r(330); }
+  const nPl = 1 + r(2) + Math.round(lvl * 2), nRock = lvl < .2 ? 0 : r(2 + Math.round(lvl * 3));
+  const free = (x, y, rad, pad) => {
+    if (x - rad < 30 || x + rad > W - 30 || y - rad < 30 || y + rad > W - 30) return false;
+    if (d2(x, y, dock.x, dock.y) < (rad + 90 + pad) ** 2) return false;
+    if (d2(x, y, hole.x, hole.y) < (rad + 70 + pad) ** 2) return false;
+    return bodies.every(b => d2(x, y, b.x, b.y) > (rad + b.r + 40 + pad) ** 2);
+  };
+  const blocks = b => { const dx = hole.x - dock.x, dy = hole.y - dock.y, L2 = dx * dx + dy * dy,
+      u = ((b.x - dock.x) * dx + (b.y - dock.y) * dy) / L2, px = dock.x + u * dx - b.x, py = dock.y + u * dy - b.y;
+    return u > .15 && u < .85 && px * px + py * py < (b.r + 6) * (b.r + 6); };
+  const planet = (x, y, rad) => ({ kind: "planet", x, y, r: rad, hue: r(360), ring: rad > 30 && r(3) === 0, band: r(3) });
+  const core = r(10);
+  if (lvl > .35 && core < 3) bodies.push({ kind: "bh", x: 380 + r(240), y: 380 + r(240), r: 9 });
+  else if (core < 6) { const x = 330 + r(340), y = 330 + r(340), rad = 46 + r(22); if (free(x, y, rad, 0)) bodies.push({ kind: "star", x, y, r: rad, hue: [40, 20, 200, 0][r(4)] }); }
+  // Ein Körper steht immer auf der geraden Linie Dock → Wurmloch: Zielen allein reicht nie.
+  if (!bodies.length || !blocks(bodies[0])) for (let tries = 0; tries < 100; tries++) {
+    const f = .35 + r(30) / 100, rad = 26 + r(22), x = dock.x + (hole.x - dock.x) * f + r(40) - 20, y = dock.y + (hole.y - dock.y) * f + r(40) - 20;
+    if (free(x, y, rad, 0)) { bodies.push(planet(x, y, rad)); break; }
+  }
+  for (let k = 0, tries = 0; k < nPl && tries < 200; tries++) {
+    const rad = 16 + r(30), x = 120 + r(760), y = 120 + r(760);
+    if (free(x, y, rad, 10)) { bodies.push(planet(x, y, rad)); k++; }
+  }
+  for (let k = 0, tries = 0; k < nRock && tries < 200; tries++) {
+    const rad = 7 + r(8), x = 80 + r(840), y = 80 + r(840);
+    if (free(x, y, rad, -20)) { bodies.push({ kind: "rock", x, y, r: rad, seed: r(1e6) }); k++; }
+  }
+  for (const b of bodies) b.gm = b.kind === "rock" ? 0 : b.kind === "bh" ? 420 : G * b.r * b.r * (b.kind === "star" ? 1.3 : 1);
+  return { dock, hole, bodies };
+}
+function turn(sys, k) {           // Drehen um 90°-Schritte, exakt (ganze Zahlen)
+  const f = p => { for (let i = 0; i < k; i++) { const x = p.x; p.x = W - p.y; p.y = x; } };
+  f(sys.dock); f(sys.hole); sys.bodies.forEach(f); return sys;
+}
+// Winkel (0,5°-Raster), der vom Dock am genauesten aufs Wurmloch zeigt; ohne atan2, damit bitgleich
+function aimAt(sys) {
+  const dx = sys.hole.x - sys.dock.x, dy = sys.hole.y - sys.dock.y;
+  let best = 0, bd = -1e9;
+  for (let a = 0; a < 360; a += .5) { const [s, c] = sinCos(a), v = c * dx - s * dy; if (v > bd) { bd = v; best = a; } }
+  return best;
+}
+// Taugt das System? Kein Direktschuss, und im Raster (±100° um die Zielrichtung, 2°/4er-Schub) mindestens 20 Treffer.
+function accept(sys) {
+  const base = aimAt(sys);
+  for (const p of [40, 60, 80, 100]) if (fly(sys, base, p).res === "hit") return false;
+  let hits = 0;
+  for (let a = base - 100; a <= base + 100; a += 2) for (let p = 4; p <= 100; p += 4) if (fly(sys, a, p).res === "hit" && ++hits >= 20) return true;
+  return false;
+}
+function buildSystem(seed, lvl) {
+  let sys;
+  for (let v = 0; v < 16; v++) {
+    const r = seededInt(`${seed}|${v}`);
+    sys = turn(makeSystem(r, lvl), r(4));
+    sys.name = sysName(r); sys.seed = `${seed}|${v}`;
+    if (accept(sys)) break;
+  }
+  return sys;
+}
+
+// --- Datum in Berlin, Etappen ----------------------------------------------------------
+function berlin() {
+  const p = {};
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).forEach(x => { p[x.type] = x.value; });
+  return { date: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute };
+}
+const utc = iso => { const [y, m, d] = iso.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+const etappe = iso => Math.round((utc(iso) - utc(START)) / 864e5) + 1;
+const dateOf = n => new Date(utc(START) + (n - 1) * 864e5).toISOString().slice(0, 10);
+const dmy = iso => { const [y, m, d] = iso.split("-"); return `${d}.${m}.${y}`; };
+const fmtA = a => a.toFixed(1).replace(".", ",") + "°";
+
+// --- Speicher ---------------------------------------------------------------------------
+const NS = "heimbahn.";
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(NS + k)); return v ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(NS + k, JSON.stringify(v)); } catch { /* privat: dann eben ohne */ } };
+
+function journey() {
+  const days = load("days", {});
+  let saved = 0, won = 0, played = 0;
+  for (let n = 1; n <= ETAPPEN; n++) {
+    const g = days[dateOf(n)];
+    if (!g || !g.over) continue;
+    played++;
+    if (g.won) { won++; saved += SAVE[g.shots.length - 1]; }
+  }
+  return { days, saved, won, played, years: YEARS - saved };
+}
+
+// --- Spielstand -----------------------------------------------------------------------
+let today = berlin().date, kind = "tag", sys = null, game = null, trails = [], aim = { a: 45, p: 50 }, flight = null;
+const RES = {
+  hit: { t: "Wurmloch", c: "#6dffb0", e: "🌀" },
+  crash: { t: "Absturz", c: "#ff6b5a", e: "💥" },
+  lost: { t: "Verloren", c: "#8b90b8", e: "💨" },
+  orbit: { t: "Umlaufbahn", c: "#ffc857", e: "🔄" },
+};
+function gameFor(k) {
+  if (k === "tag") {
+    const days = load("days", {});
+    return days[today] || { shots: [], over: false, won: false };
+  }
+  return load("free", null);
+}
+function store() {
+  if (kind === "tag") { const days = load("days", {}); days[today] = game; save("days", days); }
+  else save("free", game);
+}
+function setup(k) {
+  kind = k; flight = null;
+  document.querySelectorAll("#kind button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === k)));
+  $("calc").hidden = false; sys = null; render();
+  setTimeout(() => {           // Rechnen nach dem ersten Bild, sonst steht die Seite kurz leer
+    if (k === "tag") {
+      const n = etappe(today);
+      sys = buildSystem(`heimbahn|${today}`, Math.min(1, Math.max(0, (n - 1) / (ETAPPEN - 1))));
+      game = gameFor("tag"); game.name = sys.name; game.n = n;
+    } else {
+      game = gameFor("frei");
+      if (!game || game.over) game = { seed: `frei|${Date.now()}|${cryptoInt(1e9)}`, lvl: .3 + cryptoInt(70) / 100, shots: [], over: false, won: false };
+      sys = buildSystem(game.seed, game.lvl); game.name = sys.name;
+    }
+    store();
+    trails = game.shots.map(s => ({ ...fly(sys, s.a, s.p, true), shot: s }));
+    const last = game.shots[game.shots.length - 1];
+    aim = last ? { a: last.a, p: last.p } : { a: aimAt(sys), p: 50 };
+    Bg.make(sys);
+    $("calc").hidden = true;
+    render();
+  }, 30);
+}
+function newFree() { save("free", null); setup("frei"); }
+
+function launch() {
+  if (!sys || flight || game.over) return;
+  Snd.wake();
+  const f = fly(sys, aim.a, aim.p, true);
+  const shot = { a: aim.a, p: aim.p, res: f.res, d: Math.max(0, Math.round(f.minD)) };
+  game.shots.push(shot);
+  if (f.res === "hit") { game.over = true; game.won = true; }
+  else if (game.shots.length >= TRIES) game.over = true;
+  store();                       // sofort: Neuladen während des Flugs zählt den Versuch trotzdem
+  flight = { ...f, shot, i: 0, fast: false };
+  Snd.launch(); Snd.engine(true);
+  render();
+}
+function landed() {
+  const f = flight; flight = null;
+  trails.push(f);
+  Snd.engine(false);
+  const end = f.path.length >= 2 ? [f.path[f.path.length - 2], f.path[f.path.length - 1]] : [sys.dock.x, sys.dock.y];
+  if (f.res === "hit") { FX.warp(sys.hole.x, sys.hole.y); Snd.hit(); }
+  else if (f.res === "crash") { FX.boom(end[0], end[1], sys.bodies[f.body]); Snd.crash(); }
+  else if (f.res === "orbit") Snd.orbit();
+  else Snd.lost();
+  render(true);
+}
+
+// --- Darstellung: Panel -----------------------------------------------------------------
+function render(justEnded) {
+  const j = journey(), n = etappe(today);
+  $("ro-years").innerHTML = `${j.years} <small>Jahre</small>`;
+  $("tm-years").classList.toggle("gain", j.saved > 0);
+  $("ro-sys").textContent = sys ? sys.name : "–";
+  $("sub").textContent = kind === "frei" ? "Freiflug · zählt nicht zur Reise"
+    : n > ETAPPEN ? `Ehrenrunde ${n - ETAPPEN} · XG-7 ist angekommen` : `Etappe ${n} von ${ETAPPEN}`;
+  if (!game) return;
+  const used = game.shots.length, inAir = !!flight;
+  $("ro-try").textContent = game.over && !inAir ? (game.won ? `${used}/${TRIES} ✓` : `${used}/${TRIES}`) : `${Math.min(used + (inAir ? 0 : 1), TRIES)}/${TRIES}`;
+  $("slots").replaceChildren(...Array.from({ length: TRIES }, (_, i) => {
+    const s = game.shots[i], showIt = s && !(inAir && i === used - 1);
+    return h("i", { class: showIt ? "used" : null, style: showIt ? `--c:${RES[s.res].c}` : null });
+  }));
+  $("ang").value = aim.a; $("ang-o").textContent = fmtA(aim.a);
+  $("pow").value = aim.p; $("pow-o").textContent = aim.p;
+  const lock = !sys || inAir || game.over;
+  $("launch").disabled = lock;
+  document.querySelectorAll("#ctl input, #ctl .pm").forEach(x => { x.disabled = lock; });
+  $("launch").textContent = inAir ? "Sonde fliegt …" : `Start · Versuch ${Math.min(used + 1, TRIES)}`;
+  $("ctl").hidden = game.over && !inAir;
+  $("aimhint").textContent = touchOnly ? "Tipp in die Karte, um zu zielen." : "Klick in die Karte, um zu zielen. Pfeiltasten justieren.";
+  $("screen").classList.toggle("flying", inAir);
+  // Versuchsliste, neuester oben; der fliegende erscheint erst nach der Landung
+  const list = game.shots.map((s, i) => ({ s, i })).filter(({ i }) => !(inAir && i === used - 1)).reverse();
+  $("shots").replaceChildren(...list.map(({ s, i }) => h("li", {},
+    h("button", { type: "button", class: "shot", style: `--c:${RES[s.res].c}`, disabled: lock ? "" : null, title: "Einstellung übernehmen",
+        onclick: () => { aim = { a: s.a, p: s.p }; Snd.tick(); render(); } },
+      h("span", { class: "no" }, `#${i + 1}`),
+      h("span", { class: "set" }, `${fmtA(s.a)} · Schub ${s.p}`),
+      h("span", { class: "res" }, RES[s.res].t, s.res === "hit" ? null : h("small", {}, `${s.d} vom Ziel`))))));
+  renderEnd(justEnded && game.over);
+}
+
+function garble(text, seed) {
+  const r = seededInt(seed), noise = "▓▒░·";
+  return [...text].map(ch => /\s/.test(ch) ? ch : r(10) < 3 ? ch : noise[r(4)]).join("");
+}
+function renderEnd(fresh) {
+  const box = $("end");
+  if (!game.over || flight) { box.hidden = true; return; }
+  box.hidden = false;
+  box.className = `panel end ${game.won ? "won" : "lost"}`;
+  const n = etappe(today), tries = game.shots.length, kids = [];
+  if (kind === "tag") {
+    const story = n <= ETAPPEN, gain = game.won && story ? SAVE[tries - 1] : 0;
+    kids.push(h("h2", {}, game.won ? "Durchs Wurmloch" : "Umweg"));
+    kids.push(h("p", { class: "sum" }, game.won
+      ? (story ? `${tries === 1 ? "Im ersten Versuch" : `In ${tries} Versuchen`}: ${gain} Jahre gespart. Reisezeit jetzt ${journey().years} Jahre.` : `In ${tries} ${tries === 1 ? "Versuch" : "Versuchen"}. Ehrenrunde, die Reise ist geschafft.`)
+      : (story ? "Sechs Versuche, kein Wurmloch. XG-7 nimmt den langen Weg, die Reisezeit bleibt." : "Kein Wurmloch diesmal. Morgen gibt es ein neues System.")));
+    if (story) {
+      const text = LOG[n - 1], e = h("div", { class: `entry${game.won ? "" : " garbled"}` }, h("span", { class: "hd" }, `Bordbuch · Etappe ${n}${game.won ? "" : " · Funkloch"}`));
+      const body = h("span", {}); e.append(body); kids.push(e);
+      const full = game.won ? text : garble(text, `heimbahn|${today}|rauschen`);
+      if (fresh && !still) type(body, full); else body.textContent = full;
+      if (game.won && n === ETAPPEN) kids.push(h("p", { class: "sum" }, `XG-7 ist da. Reisezeit ${journey().years} statt ${YEARS} Jahre.`));
+    }
+    kids.push(h("div", { class: "row2" },
+      h("button", { type: "button", class: "btn primary", onclick: share }, "Teilen"),
+      h("button", { type: "button", class: "btn", onclick: () => setup("frei") }, "Freiflug")));
+    const left = 1440 - berlin().min;
+    kids.push(h("p", { class: "next" }, `Nächstes System in ${Math.floor(left / 60)} h ${left % 60} min.`));
+    if (game.won && fresh) kids.push(h("p", { class: "tip" }, "Gefällt dir Heimbahn? ",
+      h("a", { href: "https://ko-fi.com/derniesner", target: "_blank", rel: "noopener noreferrer" }, "☕ Unterstütz mich auf Ko-fi")));
+  } else {
+    kids.push(h("h2", {}, game.won ? "Durchs Wurmloch" : "Kein Durchkommen"));
+    kids.push(h("p", { class: "sum" }, game.won ? `In ${tries} ${tries === 1 ? "Versuch" : "Versuchen"}.` : "Sechs Versuche, kein Wurmloch."));
+    kids.push(h("div", { class: "row2" },
+      h("button", { type: "button", class: "btn primary", onclick: newFree }, "Neues System"),
+      h("button", { type: "button", class: "btn", onclick: share }, "Teilen")));
+  }
+  box.replaceChildren(...kids);
+}
+function type(el, text) {
+  let i = 0; el.textContent = "";
+  const t = setInterval(() => { i += 2; el.textContent = text.slice(0, i); if (i >= text.length) clearInterval(t); }, 22);
+}
+
+async function share() {
+  const marks = game.shots.map(s => RES[s.res].e).join(""), n = etappe(today);
+  const head = kind === "frei" ? `Heimbahn · Freiflug · ${game.name}` : n > ETAPPEN ? `Heimbahn · Ehrenrunde ${n - ETAPPEN}` : `Heimbahn · Etappe ${n}/${ETAPPEN}`;
+  const line = game.won ? `${marks} in ${game.shots.length}/${TRIES}` : `${marks} Umweg`;
+  const text = `${head}\n${line}${kind === "tag" ? `\nReisezeit XG-7: ${journey().years} Jahre` : ""}\n${SHARE_URL}`;
+  try { if (navigator.share && touchOnly) { await navigator.share({ text }); return; } }
+  catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(text); toast("Ergebnis kopiert"); } catch { window.prompt("Zum Kopieren:", text); }
+}
+
+// --- Bordbuch ------------------------------------------------------------------------------
+function openLog() {
+  const j = journey(), n = Math.min(etappe(today), ETAPPEN);
+  $("lbstat").innerHTML = `Reisezeit <b>${j.years}</b> von ${YEARS} Jahren · <b>${j.won}</b> von ${n} Etappen geschafft`;
+  $("route").replaceChildren(...Array.from({ length: ETAPPEN }, (_, i) => {
+    const g = j.days[dateOf(i + 1)], cls = g && g.over ? (g.won ? "won" : "miss") : i + 1 < etappe(today) ? "miss" : "";
+    return h("i", { class: `${cls}${i + 1 === etappe(today) ? " today" : ""}`, title: `Etappe ${i + 1}` });
+  }));
+  const rows = [];
+  for (let k = n; k >= 1; k--) {
+    const d = dateOf(k), g = j.days[d], won = g && g.won;
+    const hd = `Etappe ${k} · ${dmy(d)}${g && g.name ? ` · ${g.name}` : ""}${won ? ` · ${g.shots.length}/${TRIES}` : ""}`;
+    const txt = won ? LOG[k - 1] : g && g.over ? garble(LOG[k - 1], `heimbahn|${d}|rauschen`) : d === today ? "Noch nicht geflogen." : "Kein Kontakt.";
+    rows.push(h("div", { class: `entry${won ? "" : " garbled"}` }, h("span", { class: "hd" }, hd), txt));
+  }
+  $("logs").replaceChildren(...rows);
+  $("logbook").showModal();
+}
+
+// --- Darstellung: Karte -------------------------------------------------------------------
+const cv = $("map"), cx = cv.getContext("2d");
+let scale = 1, dpr = 1, T = 0;
+function fit() {
+  dpr = Math.min(2, devicePixelRatio || 1);
+  const w = cv.clientWidth;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr);
+  scale = cv.width / W;
+}
+// Hintergrund je System einmal: Sterne und ein Nebelschleier in der Farbe des Systems
+const Bg = {
+  c: document.createElement("canvas"),
+  make(s) {
+    const c = this.c, x = c.getContext("2d"), r = seededInt(`${s.seed}|himmel`);
+    c.width = c.height = 1000;
+    x.fillStyle = "#04050f"; x.fillRect(0, 0, 1000, 1000);
+    for (let i = 0; i < 3; i++) {
+      const gx = r(1000), gy = r(1000), g = x.createRadialGradient(gx, gy, 0, gx, gy, 300 + r(300));
+      g.addColorStop(0, `hsla(${r(360)}, 70%, 45%, .10)`); g.addColorStop(1, "transparent");
+      x.fillStyle = g; x.fillRect(0, 0, 1000, 1000);
+    }
+    for (let i = 0; i < 380; i++) {
+      x.globalAlpha = .15 + r(70) / 100; x.fillStyle = r(7) ? "#fff" : "#b9c8ff";
+      x.beginPath(); x.arc(r(1000), r(1000), .4 + r(14) / 10, 0, Math.PI * 2); x.fill();
+    }
+    x.globalAlpha = 1;
+  },
+};
+function drawBody(b) {
+  const x = cx;
+  if (b.kind === "star") {
+    const flick = 1 + Math.sin(T * 2.1 + b.x) * .03, glow = x.createRadialGradient(b.x, b.y, b.r * .3, b.x, b.y, b.r * 2.6 * flick);
+    glow.addColorStop(0, `hsla(${b.hue}, 100%, 70%, .55)`); glow.addColorStop(1, "transparent");
+    x.fillStyle = glow; x.beginPath(); x.arc(b.x, b.y, b.r * 2.6 * flick, 0, Math.PI * 2); x.fill();
+    const g = x.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+    g.addColorStop(0, "#fff"); g.addColorStop(.45, `hsl(${b.hue}, 100%, 82%)`); g.addColorStop(1, `hsl(${b.hue}, 95%, 58%)`);
+    x.fillStyle = g; x.beginPath(); x.arc(b.x, b.y, b.r, 0, Math.PI * 2); x.fill();
+  } else if (b.kind === "planet") {
+    const ring = (front) => { if (!b.ring) return;
+      x.save(); x.translate(b.x, b.y); x.rotate(-.35); x.strokeStyle = `hsla(${(b.hue + 40) % 360}, 60%, 75%, .55)`; x.lineWidth = b.r * .22;
+      x.beginPath(); x.ellipse(0, 0, b.r * 1.75, b.r * .5, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2); x.stroke(); x.restore(); };
+    ring(false);
+    const at = x.createRadialGradient(b.x, b.y, b.r * .9, b.x, b.y, b.r * 1.5);
+    at.addColorStop(0, `hsla(${b.hue}, 80%, 60%, .35)`); at.addColorStop(1, "transparent");
+    x.fillStyle = at; x.beginPath(); x.arc(b.x, b.y, b.r * 1.5, 0, Math.PI * 2); x.fill();
+    const g = x.createRadialGradient(b.x - b.r * .4, b.y - b.r * .4, b.r * .1, b.x, b.y, b.r);
+    g.addColorStop(0, `hsl(${b.hue}, 70%, 72%)`); g.addColorStop(.6, `hsl(${b.hue}, 55%, 42%)`); g.addColorStop(1, `hsl(${b.hue}, 60%, 13%)`);
+    x.fillStyle = g; x.beginPath(); x.arc(b.x, b.y, b.r, 0, Math.PI * 2); x.fill();
+    if (b.band) { x.save(); x.beginPath(); x.arc(b.x, b.y, b.r, 0, Math.PI * 2); x.clip();
+      x.fillStyle = `hsla(${(b.hue + 30) % 360}, 60%, 80%, .13)`;
+      for (let k = -2; k <= 2; k++) x.fillRect(b.x - b.r, b.y + k * b.r * .36 - b.r * .07, b.r * 2, b.r * .14 * b.band);
+      x.restore(); }
+    ring(true);
+  } else if (b.kind === "rock") {
+    const r = seededInt(`rock|${b.seed}`);
+    x.fillStyle = "#6b6575"; x.strokeStyle = "#9a93a8"; x.lineWidth = 1.2;
+    x.beginPath();
+    for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2, rr = b.r * (.75 + r(40) / 100);
+      k ? x.lineTo(b.x + Math.cos(a) * rr, b.y + Math.sin(a) * rr) : x.moveTo(b.x + Math.cos(a) * rr, b.y + Math.sin(a) * rr); }
+    x.closePath(); x.fill(); x.stroke();
+  } else if (b.kind === "bh") {
+    const g = x.createRadialGradient(b.x, b.y, b.r, b.x, b.y, b.r * 6);
+    g.addColorStop(0, "rgba(255, 170, 80, .55)"); g.addColorStop(.35, "rgba(255, 90, 160, .18)"); g.addColorStop(1, "transparent");
+    x.fillStyle = g; x.beginPath(); x.arc(b.x, b.y, b.r * 6, 0, Math.PI * 2); x.fill();
+    x.save(); x.translate(b.x, b.y); x.rotate(T * .6);
+    for (let k = 0; k < 3; k++) { x.strokeStyle = `rgba(255, ${150 + k * 30}, 90, ${.5 - k * .13})`; x.lineWidth = 2;
+      x.beginPath(); x.ellipse(0, 0, b.r * (2.4 + k * .9), b.r * (.8 + k * .3), k * .9, 0, Math.PI * 1.3); x.stroke(); }
+    x.restore();
+    x.fillStyle = "#000"; x.beginPath(); x.arc(b.x, b.y, b.r * 1.5, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = "rgba(255, 220, 160, .8)"; x.lineWidth = 1.5; x.beginPath(); x.arc(b.x, b.y, b.r * 1.5, 0, Math.PI * 2); x.stroke();
+  }
+}
+function drawHole(o) {
+  const x = cx, g = x.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.r * 2.8);
+  g.addColorStop(0, "rgba(220, 200, 255, .9)"); g.addColorStop(.3, "rgba(143, 123, 255, .45)"); g.addColorStop(1, "transparent");
+  x.fillStyle = g; x.beginPath(); x.arc(o.x, o.y, o.r * 2.8, 0, Math.PI * 2); x.fill();
+  x.save(); x.translate(o.x, o.y);
+  for (let k = 0; k < 4; k++) {
+    x.rotate((k % 2 ? -1 : 1) * T * (.9 + k * .35) + k);
+    x.strokeStyle = k % 2 ? "rgba(109, 232, 255, .75)" : "rgba(196, 140, 255, .85)"; x.lineWidth = 2.2 - k * .3;
+    x.beginPath(); x.arc(0, 0, o.r * (1 - k * .2), 0, Math.PI * 1.25); x.stroke();
+  }
+  x.restore();
+  x.fillStyle = "#fff"; x.beginPath(); x.arc(o.x, o.y, 3, 0, Math.PI * 2); x.fill();
+}
+function drawDock(d, withProbe) {
+  const x = cx;
+  x.strokeStyle = "rgba(109, 232, 255, .5)"; x.lineWidth = 1.5; x.setLineDash([3, 5]);
+  x.beginPath(); x.arc(d.x, d.y, 22, 0, Math.PI * 2); x.stroke(); x.setLineDash([]);
+  if (withProbe) probe(d.x, d.y, 1);
+}
+function probe(px, py, a) {
+  const x = cx, g = x.createRadialGradient(px, py, 0, px, py, 16);
+  g.addColorStop(0, `rgba(180, 250, 255, ${.9 * a})`); g.addColorStop(1, "transparent");
+  x.fillStyle = g; x.beginPath(); x.arc(px, py, 16, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#fff"; x.beginPath(); x.arc(px, py, 3.2, 0, Math.PI * 2); x.fill();
+}
+function drawAim() {
+  const [s, c] = sinCos(aim.a), d = sys.dock, len = 34 + aim.p * 1.5, ex = d.x + c * len, ey = d.y - s * len, x = cx;
+  x.strokeStyle = "rgba(255, 179, 109, .9)"; x.lineWidth = 2.4; x.setLineDash([8, 7]); x.lineDashOffset = -T * 30;
+  x.beginPath(); x.moveTo(d.x + c * 14, d.y - s * 14); x.lineTo(ex, ey); x.stroke(); x.setLineDash([]);
+  x.fillStyle = "rgba(255, 179, 109, .95)"; x.beginPath();
+  x.moveTo(ex + c * 10, ey - s * 10); x.lineTo(ex - c * 4 - s * 7, ey + s * 4 - c * 7); x.lineTo(ex - c * 4 + s * 7, ey + s * 4 + c * 7); x.closePath(); x.fill();
+}
+function drawTrail(f, upto, bright) {
+  const p = f.path, x = cx, last = Math.min(upto, p.length / 2 - 1), col = RES[f.res].c;
+  if (last < 1) return;
+  x.strokeStyle = bright ? "rgba(180, 250, 255, .9)" : col; x.globalAlpha = bright ? 1 : .42; x.lineWidth = bright ? 2.4 : 1.6;
+  x.beginPath(); x.moveTo(p[0], p[1]);
+  for (let i = 1; i <= last; i++) x.lineTo(p[i * 2], p[i * 2 + 1]);
+  x.stroke(); x.globalAlpha = 1;
+  if (!bright) {          // Ende markieren: Nummer des Versuchs
+    const ex = p[last * 2], ey = p[last * 2 + 1], no = game.shots.indexOf(f.shot) + 1;
+    if (ex > -20 && ex < W + 20 && ey > -20 && ey < W + 20) {
+      x.fillStyle = col; x.font = "600 20px ui-monospace, Menlo, Consolas, monospace"; x.textAlign = "center"; x.textBaseline = "middle";
+      if (f.res === "crash") { x.strokeStyle = col; x.lineWidth = 2.4; x.beginPath(); x.moveTo(ex - 7, ey - 7); x.lineTo(ex + 7, ey + 7); x.moveTo(ex + 7, ey - 7); x.lineTo(ex - 7, ey + 7); x.stroke(); }
+      if (f.res !== "hit") x.fillText(String(no), ex + 16, ey - 14);
+    }
+  }
+}
+// Partikel und Ringe nach Aufprall und Sprung
+const FX = {
+  parts: [], rings: [],
+  boom(px, py, b) { const col = b && b.kind === "planet" ? `hsl(${b.hue}, 80%, 70%)` : "#ffb36d";
+    for (let i = 0; i < (still ? 0 : 46); i++) { const a = Math.random() * Math.PI * 2, v = .6 + Math.random() * 3.4;
+      this.parts.push({ x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, col: i % 3 ? col : "#fff" }); }
+    this.rings.push({ x: px, y: py, r: 4, life: 1, col: "#ff6b5a" }); },
+  warp(px, py) { for (let k = 0; k < (still ? 1 : 4); k++) this.rings.push({ x: px, y: py, r: 6 + k * 18, life: 1 + k * .25, col: k % 2 ? "#6de8ff" : "#c48cff" }); },
+  draw() {
+    const x = cx;
+    this.parts = this.parts.filter(p => (p.life -= .018) > 0);
+    for (const p of this.parts) { p.x += p.vx; p.y += p.vy; p.vx *= .97; p.vy *= .97;
+      x.globalAlpha = Math.min(1, p.life); x.fillStyle = p.col; x.fillRect(p.x - 1.6, p.y - 1.6, 3.2, 3.2); }
+    this.rings = this.rings.filter(r => (r.life -= .014) > 0);
+    for (const r of this.rings) { r.r += 3.2; x.globalAlpha = Math.min(1, r.life) * .8; x.strokeStyle = r.col; x.lineWidth = 3;
+      x.beginPath(); x.arc(r.x, r.y, r.r, 0, Math.PI * 2); x.stroke(); }
+    x.globalAlpha = 1;
+  },
+};
+function frame(ts) {
+  T = ts / 1000;
+  const x = cx;
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.clearRect(0, 0, cv.width, cv.height);
+  if (sys) {
+    x.drawImage(Bg.c, 0, 0, cv.width, cv.height);
+    x.setTransform(scale, 0, 0, scale, 0, 0);
+    for (const t of trails) drawTrail(t, 1e9, false);
+    drawHole(sys.hole);
+    for (const b of sys.bodies) drawBody(b);
+    drawDock(sys.dock, !flight && !game.over);
+    if (!flight && !game.over) drawAim();
+    if (flight) {
+      const per = still ? 60 : flight.fast ? 16 : 3, n = flight.path.length / 2;
+      flight.i = Math.min(n - 1, flight.i + per);
+      drawTrail(flight, flight.i, true);
+      const k = flight.i * 2, px = flight.path[k], py = flight.path[k + 1];
+      probe(px, py, 1);
+      if (k >= 2) Snd.speed(Math.sqrt((px - flight.path[k - 2]) ** 2 + (py - flight.path[k - 1]) ** 2) / 2);
+      if (flight.i >= n - 1) landed();
+    }
+    FX.draw();
+  }
+  requestAnimationFrame(frame);
+}
+
+// Zielen per Zeiger: Richtung vom Dock zum Zeiger, auf 0,5° gerundet
+function aimFrom(e) {
+  if (!sys || flight || game.over) return;
+  const rc = cv.getBoundingClientRect(), wx = (e.clientX - rc.left) / rc.width * W, wy = (e.clientY - rc.top) / rc.height * W;
+  const dx = wx - sys.dock.x, dy = wy - sys.dock.y;
+  if (dx * dx + dy * dy < 100) return;
+  let a = Math.round(Math.atan2(-dy, dx) * 180 / Math.PI * 2) / 2; if (a < 0) a += 360; if (a >= 360) a -= 360;
+  if (a !== aim.a) { aim.a = a; Snd.tick(); render(); }
+}
+let dragging = false;
+cv.addEventListener("pointerdown", e => {
+  if (flight) { flight.fast = true; return; }
+  dragging = true; cv.setPointerCapture(e.pointerId); aimFrom(e);
+});
+cv.addEventListener("pointermove", e => { if (dragging) aimFrom(e); });
+cv.addEventListener("pointerup", () => { dragging = false; });
+cv.addEventListener("pointercancel", () => { dragging = false; });
+
+function nudge(key, d) {
+  if (!sys || flight || game.over) return;
+  if (key === "ang") { aim.a = ((Math.round((aim.a + d) * 2) / 2) % 360 + 360) % 360; }
+  else aim.p = Math.max(1, Math.min(100, aim.p + d));
+  Snd.tick(); render();
+}
+
+// --- Klang ----------------------------------------------------------------------------------
+// Eigener Track, bewusst anders als das Xenoglyph-Thema (KK 16.12.): D-Dur statt a-Moll, 84 BPM, gezupfte Arpeggios
+// über Dmaj9 · Bm11 · Gmaj7♯11 · A6sus, punktierter Bass, weiche Flächen und jede zweite Runde ein Heimweh-Motiv
+// (Flöte). Im Flug öffnet sich der Filter der Arpeggios. Effekte: Start, Triebwerk (Tonhöhe folgt der
+// Geschwindigkeit, so hört man den Schwung am Planeten), Aufprall, Sprung, Verlust.
+const SONG = [[38, 57, 61, 64, 66, 69], [35, 54, 57, 62, 64, 66], [43, 59, 62, 66, 69, 73], [45, 57, 62, 64, 66, 69]];
+const ARP = [[1, 2, 3, 4, 5, 4, 3, 2], [1, 3, 2, 4, 3, 5, 4, 2]];
+const MEL = [   // je Akkord: [Achtel, MIDI, Länge in Achteln]
+  [[0, 78, 3], [3, 76, 1], [4, 74, 4], [12, 69, 4]],
+  [[0, 74, 3], [3, 73, 1], [4, 71, 6], [12, 66, 4]],
+  [[0, 73, 2], [2, 74, 2], [4, 76, 6], [12, 73, 3]],
+  [[0, 74, 4], [4, 76, 4], [8, 78, 8]],
+];
+const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+const Snd = {
+  ctx: null, out: null, wet: null, echo: null, noise: null, fx: load("sound", true), want: load("music", true),
+  running: false, mTimer: 0, mNext: 0, mStep: 0, mChord: 0, flying: false, eng: null, lastTick: 0,
+  init() {
+    if (this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const c = this.ctx = new AC();
+    this.out = c.createGain(); this.out.gain.value = .8; this.out.connect(c.destination);
+    const len = c.sampleRate * 3, ir = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6); }
+    const rev = c.createConvolver(); rev.buffer = ir; this.wet = c.createGain(); this.wet.gain.value = .45; this.wet.connect(rev); rev.connect(this.out);
+    this.echo = c.createDelay(2); this.echo.delayTime.value = 60 / 84 * .75;   // punktiertes Achtel im Takt
+    const fb = c.createGain(); fb.gain.value = .38;
+    this.echo.connect(fb); fb.connect(this.echo); fb.connect(this.wet);
+    this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
+    const nd = this.noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    document.addEventListener("visibilitychange", () => { if (document.hidden) c.suspend(); else c.resume(); });
+  },
+  wake() {
+    this.init(); if (!this.ctx) return;
+    if (this.ctx.state !== "running") this.ctx.resume().then(() => { this.running = true; }).catch(() => {});
+    else this.running = true;
+    if (this.want && !this.mTimer) this.music(true);
+  },
+  env(g, t, peak, a, dur) { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + dur); },
+  hiss(t, dur, type, f0, f1, vol) {
+    const c = this.ctx, src = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = this.noise; src.loop = true; fl.type = type; fl.Q.value = 1.2;
+    fl.frequency.setValueAtTime(f0, t); fl.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    this.env(g, t, vol, .02, dur); src.connect(fl); fl.connect(g); g.connect(this.out); g.connect(this.wet); src.start(t); src.stop(t + dur + .05);
+  },
+  tone(type, f, t, dur, vol, dest, f1) {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    this.env(g, t, vol, .01, dur); o.connect(g); g.connect(dest || this.out); o.start(t); o.stop(t + dur + .05); return g;
+  },
+  bell(m, t, vol) { const g = this.tone("sine", hz(m), t, 2.2, vol, this.wet); g.connect(this.echo); this.tone("sine", hz(m) * 2.76, t, .7, vol * .25, this.wet); },
+  ok() { return this.fx && this.ctx && this.ctx.state === "running"; },
+  tick() { if (!this.ok()) return; const now = this.ctx.currentTime; if (now - this.lastTick < .045) return; this.lastTick = now; this.tone("sine", 1900, now, .03, .025); },
+  launch() { if (!this.ok()) return; const t = this.ctx.currentTime; this.hiss(t, .7, "bandpass", 300, 2400, .16); this.tone("triangle", 110, t, .5, .12, null, 330); },
+  crash() { if (!this.ok()) return; const t = this.ctx.currentTime; this.hiss(t, 1.1, "lowpass", 1400, 90, .45); this.tone("sine", 130, t, .8, .3, null, 38); },
+  lost() { if (!this.ok()) return; const t = this.ctx.currentTime; this.tone("sine", 620, t, 1.3, .08, this.wet, 140); },
+  orbit() { if (!this.ok()) return; const t = this.ctx.currentTime; [0, .35, .7].forEach((d, i) => this.tone("triangle", i % 2 ? 392 : 330, t + d, .3, .06)); },
+  hit() { if (!this.ok()) return; const t = this.ctx.currentTime, ch = SONG[this.mChord];
+    ch.slice(1).forEach((m, i) => this.bell(m + 12, t + i * .07, .09)); this.hiss(t, 1.6, "highpass", 2000, 8000, .06); },
+  engine(on) {
+    this.flying = on;
+    if (!this.ok()) { this.eng = null; return; }
+    const c = this.ctx, t = c.currentTime;
+    if (on) {
+      const o = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+      o.type = "sawtooth"; o2.type = "sine"; f.type = "lowpass"; f.frequency.value = 520; f.Q.value = 3;
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.045, t + .3);
+      o.connect(f); o2.connect(f); f.connect(g); g.connect(this.out); o.start(t); o2.start(t);
+      this.eng = { o, o2, f, g };
+    } else if (this.eng) {
+      const e = this.eng; this.eng = null;
+      e.g.gain.cancelScheduledValues(t); e.g.gain.setValueAtTime(Math.max(.0001, e.g.gain.value), t); e.g.gain.exponentialRampToValueAtTime(.0001, t + .25);
+      e.o.stop(t + .3); e.o2.stop(t + .3);
+    }
+  },
+  speed(v) { if (!this.eng) return; const t = this.ctx.currentTime, f = 55 + v * 60;
+    this.eng.o.frequency.setTargetAtTime(f, t, .05); this.eng.o2.frequency.setTargetAtTime(f * 2, t, .05); this.eng.f.frequency.setTargetAtTime(300 + v * 380, t, .05); },
+  music(on) {
+    if (!on) { clearInterval(this.mTimer); this.mTimer = 0; if (this.mBus) { const t = this.ctx.currentTime; this.mBus.gain.setTargetAtTime(.0001, t, .4); this.mBus = null; } return; }
+    this.init(); if (!this.ctx || this.mTimer) return;
+    const c = this.ctx;
+    this.mBus = c.createGain(); this.mBus.gain.setValueAtTime(.0001, c.currentTime); this.mBus.gain.exponentialRampToValueAtTime(1, c.currentTime + 2.5);
+    this.mBus.connect(this.out);
+    this.mNext = c.currentTime + .1; this.mStep = 0;
+    const bus = this.mBus, SD = 60 / 84 / 2;      // ein Achtel
+    const voice = (type, f, t, a, dur, vol, dest) => { const o = c.createOscillator(), g = c.createGain();
+      o.type = type; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + a);
+      g.gain.exponentialRampToValueAtTime(.0001, t + dur); o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + .05); return { o, g }; };
+    const pad = (t, ch, dur) => { const f = c.createBiquadFilter(), g = c.createGain(); f.type = "lowpass"; f.frequency.value = 900;
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.035, t + 1.6); g.gain.setValueAtTime(.035, t + dur - .4);
+      g.gain.exponentialRampToValueAtTime(.0001, t + dur + 1.4); f.connect(g); g.connect(bus); g.connect(this.wet);
+      ch.slice(1, 5).forEach((m, i) => { const o = c.createOscillator(); o.type = i % 2 ? "sine" : "triangle"; o.frequency.value = hz(m);
+        o.detune.value = i % 2 ? 4 : -4; o.connect(f); o.start(t); o.stop(t + dur + 1.5); }); };
+    const pluck = (t, m) => { const f = c.createBiquadFilter(); f.type = "lowpass"; f.Q.value = 2;
+      f.frequency.setValueAtTime(this.flying ? 3400 : 1500, t); f.frequency.exponentialRampToValueAtTime(500, t + .35);
+      f.connect(bus); f.connect(this.echo);
+      voice("triangle", hz(m + 12), t, .004, .42, .05, f); voice("sine", hz(m + 24), t, .004, .2, .012, f); };
+    const bass = (t, m, dur) => { const f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 240; f.connect(bus);
+      voice("sine", hz(m), t, .01, dur, .16, f); voice("sawtooth", hz(m), t, .01, dur * .7, .02, f); };
+    const lead = (t, m, dur) => { const o = c.createOscillator(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
+      o.type = "sine"; o.frequency.value = hz(m); lfo.frequency.value = 5.2; lg.gain.value = hz(m) * .006; lfo.connect(lg); lg.connect(o.frequency);
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.045, t + .08); g.gain.setValueAtTime(.045, t + dur * .7);
+      g.gain.exponentialRampToValueAtTime(.0001, t + dur + .3); o.connect(g); g.connect(bus); g.connect(this.wet); g.connect(this.echo);
+      o.start(t); lfo.start(t); o.stop(t + dur + .35); lfo.stop(t + dur + .35); };
+    const plan = () => {
+      if (this.mBus !== bus) return;
+      while (this.mNext < c.currentTime + .6) {
+        const t = this.mNext, st = this.mStep, k = st % 16, ci = Math.floor(st / 16) % 4, round = Math.floor(st / 64), ch = SONG[ci];
+        this.mChord = ci;
+        if (k === 0) pad(t, ch, SD * 16);
+        if ([0, 3, 6, 8, 11, 14].includes(k)) bass(t, ch[0], SD * (k % 8 === 6 ? 2 : 3) * .9);
+        if (st >= 8) pluck(t, ch[ARP[k >> 3][k % 8]]);          // ein Takt nur Fläche und Bass zum Einstieg
+        if (round % 2 === 1) for (const [at, m, len] of MEL[ci]) if (at === k) lead(t, m, len * SD);
+        this.mNext += SD; this.mStep++;
+      }
+    };
+    plan(); this.mTimer = setInterval(plan, 150);
+  },
+};
+function syncAudio() {
+  $("music").setAttribute("aria-pressed", String(Snd.want));
+  $("sound").setAttribute("aria-pressed", String(Snd.fx));
+}
+function toggleMusic() { Snd.want = !Snd.want; save("music", Snd.want); if (Snd.want) Snd.wake(); else Snd.music(false); syncAudio(); }
+
+// Sternenhimmel hinter der Seite, einmal gezeichnet
+function sky() {
+  const c = $("sky"), x = c.getContext("2d"), r = Math.min(2, devicePixelRatio || 1);
+  c.width = innerWidth * r; c.height = innerHeight * r; x.scale(r, r);
+  for (let i = 0; i < 220; i++) {
+    x.globalAlpha = .15 + Math.random() * .6; x.fillStyle = Math.random() < .15 ? "#b9c8ff" : "#fff";
+    x.beginPath(); x.arc(Math.random() * innerWidth, Math.random() * innerHeight, Math.random() * 1.1 + .2, 0, Math.PI * 2); x.fill();
+  }
+}
+let toastTimer = 0;
+function toast(text) {
+  const t = $("toast"); t.textContent = text; t.classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 2000);
+}
+
+// --- Start ---------------------------------------------------------------------------------
+$("kind").addEventListener("click", e => { const b = e.target.closest("button"); if (b && b.dataset.kind !== kind && !flight) setup(b.dataset.kind); });
+$("launch").addEventListener("click", launch);
+$("ang").addEventListener("input", e => { aim.a = +e.target.value; Snd.tick(); render(); });
+$("pow").addEventListener("input", e => { aim.p = +e.target.value; Snd.tick(); render(); });
+document.querySelectorAll(".pm").forEach(b => b.addEventListener("click", e => { e.preventDefault(); const [k, d] = b.dataset.d.split(":"); nudge(k, +d); }));
+$("help").addEventListener("click", () => $("rules").showModal());
+$("logbtn").addEventListener("click", openLog);
+$("rules").addEventListener("close", () => save("seen", true));
+$("music").addEventListener("click", toggleMusic);
+$("sound").addEventListener("click", () => { Snd.fx = !Snd.fx; save("sound", Snd.fx); syncAudio(); if (Snd.fx) { Snd.wake(); Snd.tick(); } });
+// Ton erst nach einer Geste (Safari am iPhone zählt erst das Loslassen), darum bei jedem Tippen erneut wecken
+for (const t of ["pointerdown", "pointerup", "touchend", "click", "keydown"]) {
+  addEventListener(t, e => { if ((Snd.want || Snd.fx) && !(e.target && e.target.closest && e.target.closest("#music"))) Snd.wake(); }, { capture: true, passive: true });
+}
+// Pfeiltasten: kurz tippen = feiner Schritt; gedrückt halten wird schneller (nach 0,5 s doppelt, nach 1,2 s vierfach).
+// Gilt auch auf den Reglern, deren eigene (langsame) Pfeilsteuerung wird dabei unterdrückt (KK 16.12.).
+let hold = { key: "", t0: 0 };
+function accel(e) {
+  if (!e.repeat || hold.key !== e.key) { hold = { key: e.key, t0: performance.now() }; return 1; }
+  const held = performance.now() - hold.t0;
+  return held > 1200 ? 4 : held > 500 ? 2 : 1;
+}
+addEventListener("keyup", e => { if (e.key === hold.key) hold.key = ""; });
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]")) return;
+  if (e.key.startsWith("Arrow")) {
+    const k = e.shiftKey ? 10 : accel(e);
+    if (e.key === "ArrowLeft") nudge("ang", -.5 * k);
+    else if (e.key === "ArrowRight") nudge("ang", .5 * k);
+    else if (e.key === "ArrowUp") nudge("pow", e.shiftKey ? 5 : k);
+    else if (e.key === "ArrowDown") nudge("pow", e.shiftKey ? -5 : -k);
+    e.preventDefault(); return;
+  }
+  else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) { if (game && game.over && kind === "frei") newFree(); else launch(); e.preventDefault(); }
+  else if (e.key === " ") { if (flight) { flight.fast = true; e.preventDefault(); } else if (!(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLInputElement)) { launch(); e.preventDefault(); } }
+  else if (e.key === "m" || e.key === "M") { toggleMusic(); e.preventDefault(); }
+});
+// Tageswechsel bei offener Seite: neues System, sobald nichts mehr fliegt
+setInterval(() => { const d = berlin().date; if (d !== today && !flight) { today = d; if (kind === "tag") setup("tag"); else render(); } }, 30000);
+addEventListener("resize", () => { fit(); clearTimeout(sky.t); sky.t = setTimeout(sky, 200); });
+
+fit(); sky(); syncAudio(); setup("tag"); requestAnimationFrame(frame);
+if (Snd.want) setTimeout(() => { if (!Snd.running && !document.querySelector("dialog[open]")) toast("♪ Musik startet beim ersten Tippen"); }, 900);
+if (!load("seen", false)) { try { $("rules").showModal(); } catch { /* alter Browser: Anleitung über ? */ } }
+</script>
+</body>
+</html>
