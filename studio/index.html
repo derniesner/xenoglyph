@@ -49,7 +49,7 @@
 
   main { max-width: 440px; margin: 0 auto; padding: calc(12px + env(safe-area-inset-top)) 12px 28px; }
   header { position: relative; text-align: center; padding: 40px 0 12px; }
-  .back { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px;
+  .back { position: absolute; z-index: 2; left: 0; top: 0; display: inline-flex;   /* über dem Titel: sein filter legt ihn sonst über den Knopf */ align-items: center; gap: 6px; padding: 7px 12px;
           border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--dim);
           font: 600 12px var(--mono); letter-spacing: .08em; text-decoration: none; text-transform: uppercase; }
   .back:hover { color: var(--ink); border-color: rgba(143, 123, 255, .5); }
