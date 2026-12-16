@@ -6,7 +6,8 @@
 // `peers`-Nachricht einen frischen Stand beim Gastgeber aus.
 //
 // Rangliste (/board/GRUPPE, JSON): ein Durable Object mit SQLite je Gruppencode. Wer den Code kennt, liest und
-// schreibt. Tagessignal-Ergebnisse (erster Eintrag je Name, Stufe und Tag zählt), Blitz-Bestwerte je Name und Stufe.
+// schreibt. Mitglieder (Beitritt mit `kind: "join"`, auch ohne Ergebnis sichtbar), Tagessignal-Ergebnisse (erster
+// Eintrag je Name, Stufe und Tag zählt), Blitz-Bestwerte je Name und Stufe.
 //
 // Nur Aufrufe von der Seite selbst (Origin-Prüfung); das hält fremde Webseiten fern, nicht aber Skripte.
 import { DurableObject } from "cloudflare:workers";
@@ -93,23 +94,26 @@ export class Board extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS tag (name TEXT, mode TEXT, day TEXT, tries INTEGER, PRIMARY KEY (name, mode, day));
-                   CREATE TABLE IF NOT EXISTS blitz (name TEXT, mode TEXT, best INTEGER, day TEXT, PRIMARY KEY (name, mode));`);
+                   CREATE TABLE IF NOT EXISTS blitz (name TEXT, mode TEXT, best INTEGER, day TEXT, PRIMARY KEY (name, mode));
+                   CREATE TABLE IF NOT EXISTS member (name TEXT PRIMARY KEY, since TEXT);`);
   }
   static cleanName(v) {
     if (typeof v !== "string") return null;
     const s = v.normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f<>]/g, "").replace(/\s+/g, " ").trim();
     return s.length >= 1 && s.length <= 16 ? s : null;
   }
-  names() { return new Set(this.sql.exec("SELECT name FROM tag UNION SELECT name FROM blitz").toArray().map(r => r.name)); }
+  names() { return new Set(this.sql.exec("SELECT name FROM member UNION SELECT name FROM tag UNION SELECT name FROM blitz").toArray().map(r => r.name)); }
   add(b) {
     const name = Board.cleanName(b && b.name), today = berlinDay();
     if (!name) return { error: "Name: 1 bis 16 Zeichen" };
+    const names = this.names();
+    if (!names.has(name) && names.size >= MAX_NAMES) return { error: "Gruppe ist voll" };
+    this.sql.exec("INSERT OR IGNORE INTO member (name, since) VALUES (?, ?)", name, today);
+    if (b.kind === "join") return { ok: true, board: this.list() };
     if (!MODES.includes(b.mode)) return { error: "unbekannte Stufe" };
     if (b.day !== today && b.day !== dayMinus(today, 1)) return { error: "falscher Tag" };
     const v = b.value;
     if (!Number.isInteger(v) || v < 0 || v > (b.kind === "tag" ? 8 : 300)) return { error: "unplausibler Wert" };
-    const names = this.names();
-    if (!names.has(name) && names.size >= MAX_NAMES) return { error: "Gruppe ist voll" };
     if (b.kind === "tag") {
       this.sql.exec("INSERT OR IGNORE INTO tag (name, mode, day, tries) VALUES (?, ?, ?, ?)", name, b.mode, b.day, v);
     } else if (b.kind === "blitz") {
@@ -125,6 +129,7 @@ export class Board extends DurableObject {
     if (!name) return { error: "Name fehlt" };
     this.sql.exec("DELETE FROM tag WHERE name = ?", name);
     this.sql.exec("DELETE FROM blitz WHERE name = ?", name);
+    this.sql.exec("DELETE FROM member WHERE name = ?", name);
     return { ok: true, board: this.list() };
   }
   list() {
@@ -144,6 +149,7 @@ export class Board extends DurableObject {
       if (n) streak.push({ name, days: n });
     }
     streak.sort((a, b) => b.days - a.days || a.name.localeCompare(b.name));
-    return { day: today, tag, blitz, streak };
+    const members = [...this.names()].sort((a, b) => a.localeCompare(b, "de"));
+    return { day: today, members, tag, blitz, streak };
   }
 }

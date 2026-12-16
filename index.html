@@ -301,6 +301,7 @@
   .linkbox { font: 600 13px var(--mono); padding: 10px 12px; border-radius: 10px; background: rgba(8, 10, 28, .85); border: 1px solid var(--line);
              word-break: break-all; -webkit-user-select: all; user-select: all; margin: 0 0 8px; }
   .muted { color: var(--dim); font-size: 12.5px; }
+  #crew-body .code { font: 700 14px var(--mono); color: var(--ink); letter-spacing: .04em; -webkit-user-select: all; user-select: all; }
   .rank { max-height: 50vh; overflow: auto; margin-bottom: 6px; }
   .rank h3 { margin: 12px 0 4px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink); }
   .rank h4 { margin: 8px 0 2px; font: 600 11px var(--mono); color: var(--dim); }
@@ -1269,9 +1270,20 @@ const Crew = (() => {
     save("crewq", [...load("crewq", []), { kind, mode, day: today, value }].slice(-20));
     flush();
   }
+  // Beim Öffnen: als Mitglied melden und nachtragen, was dieses Gerät schon hat (heutige Tagessignale, Blitz-Bestwerte
+  // aus den Statistiken). Der Dienst nimmt je Tag und Stufe nur das erste Tagessignal und je Stufe den besten Blitz,
+  // doppelt senden schadet also nicht.
   async function refresh() {
-    if (!me()) return;
-    try { board = await call("GET"); err = ""; } catch (e) { err = e.server ? e.message : "Keine Verbindung zum Dienst."; }
+    const c = me(); if (!c) return;
+    try {
+      board = await call("POST", { kind: "join", name: c.name }); err = "";
+      const stats = load("stats", {});
+      for (const k of Object.keys(MODES)) {
+        const g = load(`tag.${today}.${k}`, null), st = stats[`blitz.${k}`];
+        if (g && (g.over === "won" || g.over === "lost")) board = await call("POST", { name: c.name, kind: "tag", mode: k, day: today, value: g.over === "won" ? g.guesses.length : 0 }).catch(() => board);
+        if (st && st.best > 0) board = await call("POST", { name: c.name, kind: "blitz", mode: k, day: today, value: st.best }).catch(() => board);
+      }
+    } catch (e) { err = e.server ? e.message : "Keine Verbindung zum Dienst."; }
     dialog();
   }
   function table(rows) {
@@ -1311,7 +1323,8 @@ const Crew = (() => {
       const text = `Xenoglyph-Rangliste: Gruppencode ${c.group} (Pokal-Knopf auf ${SHARE_URL})`;
       try { await navigator.clipboard.writeText(text); toast("Gruppencode kopiert"); } catch { window.prompt("Zum Kopieren:", text); }
     };
-    const out = [h("p", { class: "muted" }, `Gruppe ${c.group} · du bist ${c.name}`)];
+    const out = [h("p", { class: "muted" }, "Gruppencode ", h("b", { class: "code" }, c.group), ` · du bist ${c.name}`)];
+    if (board && board.members) out.push(h("p", { class: "muted" }, `Dabei: ${board.members.join(", ")}`));
     if (err) out.push(h("p", { class: "none" }, err));
     if (!board) out.push(h("p", { class: "none" }, err ? "" : "Lade …"));
     else out.push(h("div", { class: "rank" },
